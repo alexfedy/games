@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Stool Pigeon — Games</title>
+    <meta
+      name="description"
+      content="Stool Pigeon played with a standard deck: a memory card game against a bot."
+    />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23F0B429'/%3E%3Cpath d='M16 7l7 9-7 9-7-9z' fill='%230a0b0d'/%3E%3C/svg%3E"
+    />
+    <link rel="stylesheet" href="assets/css/tokens.css" />
+    <link rel="stylesheet" href="assets/css/base.css" />
+    <link rel="stylesheet" href="assets/css/pigeon.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <a class="brand" href="index.html"><span class="brand__mark"></span>Games</a>
+      <div class="topbar__mid"><span class="game-title">Stool Pigeon</span></div>
+      <div class="topbar__right">
+        <div class="seg" id="difficulty" role="group" aria-label="Bot difficulty"></div>
+        <div class="wallet">
+          <span class="wallet__label">Chips</span>
+          <span class="wallet__value" id="wallet-value">5,000</span>
+        </div>
+        <button class="icon-btn" id="new-game" type="button" title="New game" aria-label="New game">
+          ↻
+        </button>
+      </div>
+    </header>
+
+    <main class="pg">
+      <div class="pg-main">
+        <section class="pg-table" id="table">
+          <div class="pg-seat pg-seat--bot" id="bot-seat">
+            <div class="seat-head">
+              <span class="seat-avatar">P</span>
+              <div>
+                <div class="seat-name">Pigeon</div>
+                <div class="seat-sub" id="bot-sub">4 cards · thinking</div>
+              </div>
+              <div class="seat-total">
+                <b id="bot-total">—</b>
+                <span>points</span>
+              </div>
+            </div>
+            <div class="pg-scene" id="bot-scene"></div>
+          </div>
+
+          <div class="pg-banner" id="banner" role="status" aria-live="polite"></div>
+
+          <div class="pg-piles">
+            <div class="pg-piles__slot">
+              <button class="pile-btn" id="draw-btn" type="button" aria-label="Draw pile">
+                <div class="pc pc--back pc--sm" aria-hidden="true">
+                  <span class="pc__back-mark">◈</span>
+                </div>
+                <span class="pg-count" id="draw-count">0</span>
+              </button>
+              <small>Draw</small>
+            </div>
+
+            <div class="pg-piles__slot">
+              <button class="pile-btn" id="take-btn" type="button" aria-label="Take the top of the play pile">
+                <div class="pg-play" id="play-pile"></div>
+              </button>
+              <small>Play pile</small>
+            </div>
+          </div>
+
+          <div class="pg-seat pg-seat--you" id="you-seat">
+            <div class="seat-head">
+              <span class="seat-avatar">You</span>
+              <div>
+                <div class="seat-name">Your crime scene</div>
+                <div class="seat-sub" id="you-sub">4 cards</div>
+              </div>
+              <div class="seat-total">
+                <b id="you-total">—</b>
+                <span>points</span>
+              </div>
+            </div>
+            <div class="pg-scene" id="you-scene"></div>
+          </div>
+        </section>
+
+        <section class="pg-actions" id="actions" aria-live="polite"></section>
+      </div>
+
+      <aside class="pg-rail">
+        <div class="panel">
+          <h2>What you know</h2>
+          <div class="notes-list" id="notes"></div>
+        </div>
+
+        <div class="panel">
+          <h2>Table talk</h2>
+          <div class="pg-log" id="log"></div>
+        </div>
+
+        <div class="panel">
+          <h2>How it works</h2>
+          <div class="rules-list">
+            <div><em>Goal</em><span>Lowest point total in your crime scene wins.</span></div>
+            <div><em>Turn</em><span>Draw, swap it in, and the card you swap out gets played.</span></div>
+            <div><em>Witness</em><span>A number hits the pile — slap the same number from any scene.</span></div>
+            <div><em>Powers</em><span>Face cards peek, eliminate, plant or swap.</span></div>
+            <div><em>Knock</em><span>Stop drawing. One last turn each, then reveal.</span></div>
+            <div><em>Deck</em><span>A–10 are witnesses, J/Q/K are powers, jokers are Meatball and Rat.</span></div>
+          </div>
+        </div>
+      </aside>
+    </main>
+
+    <div class="pg-toast" id="toast" role="status" aria-live="polite"></div>
+
+    <script src="assets/js/core/dom.js"></script>
+    <script src="assets/js/core/money.js"></script>
+    <script src="assets/js/core/storage.js"></script>
+    <script src="assets/js/core/rng.js"></script>
+    <script src="assets/js/core/difficulty.js"></script>
+    <script src="assets/js/core/ui.js"></script>
+    <script src="assets/js/pigeon/engine.js"></script>
+    <script src="assets/js/pigeon/ui.js"></script>
+  </body>
+</html>

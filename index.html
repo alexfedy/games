@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Games — Poker & Blackjack</title>
+    <meta name="description" content="Heads-up poker and blackjack against a bot, with live odds." />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23F0B429'/%3E%3Cpath d='M16 7l7 9-7 9-7-9z' fill='%230a0b0d'/%3E%3C/svg%3E"
+    />
+    <link rel="stylesheet" href="assets/css/tokens.css" />
+    <link rel="stylesheet" href="assets/css/base.css" />
+    <link rel="stylesheet" href="assets/css/hub.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <a class="brand" href="index.html"><span class="brand__mark"></span>Games</a>
+      <div class="topbar__mid"></div>
+      <div class="topbar__right">
+        <div class="wallet">
+          <span class="wallet__label">Chips</span>
+          <span class="wallet__value" id="wallet-value">5,000</span>
+        </div>
+        <button class="icon-btn" id="menu-btn" aria-label="Options" title="Options">···</button>
+      </div>
+    </header>
+
+    <main class="hub">
+      <section class="hub-hero">
+        <p class="eyebrow">Practice tables</p>
+        <h1>Three tables.<br />One bot.</h1>
+        <p>
+          Heads-up no-limit hold'em, six-deck blackjack and a memory game of dirty cops.
+          Live odds, real rules, and an opponent that never gets tired.
+        </p>
+      </section>
+
+      <section class="hub-grid">
+        <a class="game-card" href="poker.html">
+          <div class="game-card__visual">
+            <span class="game-card__badge">Heads-up NLHE</span>
+            <div class="fan" id="poker-fan"></div>
+          </div>
+          <div class="game-card__body">
+            <h2>Poker</h2>
+            <p>
+              10/20 blinds, 100bb deep. Equity is measured against a random hand on every
+              street, so the number on screen never leaks the bot's cards.
+            </p>
+            <dl class="game-card__stats">
+              <div><dt>Hands</dt><dd id="poker-hands">0</dd></div>
+              <div><dt>Win rate</dt><dd id="poker-wr">—</dd></div>
+              <div><dt>Net</dt><dd id="poker-net">0</dd></div>
+            </dl>
+            <span class="game-card__cta">Play <span class="arrow">→</span></span>
+          </div>
+        </a>
+
+        <a class="game-card" href="blackjack.html">
+          <div class="game-card__visual">
+            <span class="game-card__badge">Six-deck shoe</span>
+            <div class="fan" id="bj-fan"></div>
+          </div>
+          <div class="game-card__body">
+            <h2>Blackjack</h2>
+            <p>
+              Dealer stands on soft 17, blackjack pays 3:2. Win, push and bust odds are
+              computed from the cards actually left in the shoe.
+            </p>
+            <dl class="game-card__stats">
+              <div><dt>Hands</dt><dd id="bj-hands">0</dd></div>
+              <div><dt>Win rate</dt><dd id="bj-wr">—</dd></div>
+              <div><dt>Net</dt><dd id="bj-net">0</dd></div>
+            </dl>
+            <span class="game-card__cta">Play <span class="arrow">→</span></span>
+          </div>
+        </a>
+
+        <a class="game-card" href="pigeon.html">
+          <div class="game-card__visual">
+            <span class="game-card__badge">Memory · 2 players</span>
+            <div class="fan fan--wide" id="pg-fan"></div>
+          </div>
+          <div class="game-card__body">
+            <h2>Stool Pigeon</h2>
+            <p>
+              A memory game of dirty cops and rented witnesses. Four cards face down, one
+              peek, then swap, slap and lie your way to the lowest total.
+            </p>
+            <dl class="game-card__stats">
+              <div><dt>Games</dt><dd id="pg-games">0</dd></div>
+              <div><dt>Win rate</dt><dd id="pg-wr">—</dd></div>
+              <div><dt>Streak</dt><dd id="pg-streak">0</dd></div>
+            </dl>
+            <span class="game-card__cta">Play <span class="arrow">→</span></span>
+          </div>
+        </a>
+      </section>
+
+      <footer class="hub-foot">
+        <span>Odds are simulations and composition maths, not a promise.</span>
+        <span>Progress is stored in this browser only.</span>
+      </footer>
+    </main>
+
+    <script src="assets/js/core/cards.js"></script>
+    <script src="assets/js/core/money.js"></script>
+    <script src="assets/js/core/storage.js"></script>
+    <script src="assets/js/core/dom.js"></script>
+    <script src="assets/js/core/card-ui.js"></script>
+    <script src="assets/js/core/ui.js"></script>
+    <script src="assets/js/hub.js"></script>
+  </body>
+</html>

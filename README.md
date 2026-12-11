@@ -1,0 +1,168 @@
+# Games
+
+Three practice tables against a bot: heads-up no-limit hold'em, six-deck
+blackjack, and Stool Pigeon dealt from an ordinary deck. No build step, no
+dependencies, no network calls — opening `index.html` directly works.
+
+```
+index.html          hub: wallet, lifetime stats, all three tables
+poker.html          10/20 heads-up NLHE with live equity
+blackjack.html      six-deck blackjack with shoe-aware odds
+pigeon.html         Stool Pigeon memory game, standard-deck edition
+assets/css/         tokens, base, hub, poker, blackjack, pigeon
+assets/js/core/     cards, rng, money, storage, difficulty, dom, card-ui, ui
+assets/js/poker/    evaluator, engine, equity, bot, ui
+assets/js/blackjack/engine, odds, ui
+assets/js/pigeon/   engine, ui
+assets/js/hub.js
+tests/              node --test suites
+```
+
+## Playing
+
+Open `index.html` in a browser. Everything is vanilla HTML/CSS/JS loaded as
+classic scripts, so `file://` works.
+
+**Poker** — 10/20 blinds, you sit with up to 1,000 chips (100bb) taken from the
+shared wallet. Fold / check / call / raise with the slider or the ½, ¾, pot and
+all-in presets. `F` fold, `C` check or call, `R` raise, `Space` deal and advance.
+A hand-rankings cheat sheet sits under the win-probability panel, and a
+starting-hand chart (equity vs a random hand for all 169 hands) highlights the
+cell your hole cards land on. The bot's latest action also pops up as a bubble
+beside its cards and fades out after a couple of seconds.
+Your stack is returned to the wallet when you leave the table.
+
+**Blackjack** — pick a chip, then Deal. `H` hit, `S` stand, `D` double, `P` split,
+`Space` deal the next hand.
+
+**Stool Pigeon** — four cards go face down in front of you and the Pigeon. You
+get one look at your two bottom cards, then everything is memory. Draw, swap the
+new card in, and the card you swap out gets played. When a witness hits the pile
+you have about a second and a half to slap the same number from either crime
+scene. Click a card to act; the bar under the table always says what is legal.
+
+The wallet is shared. If a table goes broke, options offer a bankroll reset
+without wiping lifetime stats. Stool Pigeon costs nothing to play — it keeps its
+own win/streak record.
+
+## Rules
+
+Poker is standard heads-up no-limit hold'em with a single 20-chip big blind,
+minimum raise tracking, and uncalled all-in bets refunded before the pot is paid.
+The bot only ever receives its own hole cards plus public state, so the equity
+number cannot leak its hand.
+
+Blackjack uses six decks, dealer stands on all 17s, blackjack pays 3:2, double on
+any first two cards, split up to four hands, double after split allowed, no
+surrender and no insurance. The dealer peeks for blackjack on an ace or ten.
+Naturals pay `bet + floor(bet * 1.5)`.
+
+### Stool Pigeon on a standard deck
+
+The retail game ships 54 cards. A standard deck plus two jokers is 54, so the
+mapping is exact:
+
+| Stool Pigeon | Standard deck | Points |
+| --- | --- | --- |
+| Witness 1–10 (four copies each) | A, 2–10 in all four suits (ace counts as 1) | face value |
+| Kingpin | J♠ J♥ J♦ | 1 |
+| Stool Pigeon | Q♠ Q♥ Q♦ | 1 |
+| Vendetta | K♠ K♥ K♦ | 3 |
+| Bamboozle | J♣ Q♣ K♣ | 5 |
+| Meatball | one joker | 0 |
+| Rat | the other joker | top of the draw pile |
+
+Numbers are witnesses, face cards are pigeon powers, all three club face cards
+are Bamboozle, and the jokers are Meatball and Rat.
+
+- **Kingpin** — eliminate one of your own cards, or plant the top draw card in
+  the other player's scene.
+- **Stool Pigeon** — look at any face-down card.
+- **Bamboozle** — swap any two face-down cards, yours or theirs.
+- **Vendetta** — look at a card, then swap any two.
+- **Rat** — never leaves by being played. It bounces back into your scene and you
+  keep the card you drew. It only escapes through a swap or an elimination.
+- **Meatball** — a witness worth zero. Only one exists, so it can never be
+  matched.
+
+A played witness stays on the pile until someone matches it or another card is
+played on top. Matching from the other player's scene costs you one of your own
+cards. A wrong slap returns the card and adds a penalty card from the draw pile.
+You may not take a face-up pigeon card off the play pile with your draw, and you
+may not slap a witness onto a pigeon card that happens to share its point value.
+
+Knocking ends your turn and gives the other player one last turn, then both
+scenes are revealed. Lowest total wins; ties go to fewest cards, then the lowest
+single card. You are forced to knock if your scene is empty or if both piles run
+dry.
+
+One deliberate simplification: a knocked game gives the opponent exactly one
+turn, so a second knock simply ends the hand.
+
+## Difficulty
+
+| | Poker | Blackjack | Stool Pigeon |
+| --- | --- | --- | --- |
+| Easy | Loose and passive; calls too much, rarely bluffs | Hints always on, 5–100 stakes | Slow hands, hazier memory, occasional wild slap |
+| Medium | Solid ABC; respects pot odds | Hint on request, 5–250 stakes | Remembers its peeks, solid reaction time |
+| Hard | Aggressive and range-aware; semi-bluffs | No hints, 25–500 stakes | Fast hands, remembers everything it has seen |
+
+Poker difficulty changes the bot's mistake rate, aggression, bluff frequency,
+calling threshold and simulation count. Blackjack rules are fixed; difficulty
+changes hints and table limits. Stool Pigeon difficulty changes how much the bot
+remembers, how fast it slaps, and how willing it is to knock.
+
+## How the odds are calculated
+
+**Poker equity** is the chance of winning against a random opponent hand, given
+your cards and the board. It runs 20,000 Monte Carlo runouts, sliced into
+timeouts so the table stays responsive, and updates as each street is dealt. On
+the river every opponent combination is enumerated instead of sampled, which is
+exact and marked as such in the panel.
+
+**Blackjack odds** come from the exact composition of the remaining shoe. The
+dealer's final-total distribution is computed by recursion with memoisation,
+conditioned on the peek (a dealer natural is not a live outcome). Win, push and
+lose are read off that distribution for standing; bust odds are the share of
+remaining cards that would break the hand. These update after every card.
+
+Both are estimates of the game state, not promises about the next card.
+
+The win figure is tinted by the odds instead of sitting at one colour: green at
+55% and above, red at 45% and below, gold in between. Blackjack tints the stand
+win figure green when winning is likelier than losing and red when it is not,
+and the bust figure turns red above 40%.
+
+Stool Pigeon has no odds panel — the hidden information *is* the game. Instead
+the rail keeps a notes list of every card you have legitimately seen: your two
+starting peeks, cards you placed yourself, and anything a pigeon power revealed.
+
+## Storage
+
+Bankroll, the seated poker stack, lifetime hands, wins, net and biggest pot are
+stored under `localStorage["games.v1"]`. Nothing leaves the browser. Options on
+each page reset the bankroll or erase everything.
+
+## Tests
+
+```powershell
+node --test "tests/*.test.js"
+```
+
+The suites cover:
+
+- card keys, parsing, deck construction and shuffle
+- exhaustive five-card hand frequencies (2,598,960 combinations) and hand ranking
+- poker blinds, action legality, all-in refunds, split pots and chip conservation
+  over random self-play
+- bot view isolation (no hero cards in the bot's state)
+- exact river equity, Monte Carlo bounds for AA and 72o
+- blackjack hand totals, dealer bust rates against the published six-deck S17
+  table, dealer distribution normalisation, stand and bust odds
+- blackjack payouts, doubles, splits, split aces, reshuffling, and bankroll
+  conservation under 20,000 hands of basic strategy
+- Stool Pigeon deck composition (54 cards, 40 witnesses, 3/3/3/3 powers),
+  dealing and the opening peek, draw-swap-resolution, the stacking race and
+  wrong-card penalties, the give-back rule, the rat bounce, every pigeon effect,
+  scoring including the rat's draw-pile value, knock and tiebreaks, and
+  termination over random self-play

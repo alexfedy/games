@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Blackjack — Games</title>
+    <meta name="description" content="Six-deck blackjack against a dealer, with live shoe-aware odds." />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23F0B429'/%3E%3Cpath d='M16 7l7 9-7 9-7-9z' fill='%230a0b0d'/%3E%3C/svg%3E"
+    />
+    <link rel="stylesheet" href="assets/css/tokens.css" />
+    <link rel="stylesheet" href="assets/css/base.css" />
+    <link rel="stylesheet" href="assets/css/blackjack.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <a class="brand" href="index.html"><span class="brand__mark"></span>Games</a>
+      <div class="topbar__mid"><span class="game-title">Six-Deck Blackjack</span></div>
+      <div class="topbar__right">
+        <div class="seg" id="difficulty" role="group" aria-label="Difficulty"></div>
+        <div class="wallet">
+          <span class="wallet__label">Chips</span>
+          <span class="wallet__value" id="wallet-value">5,000</span>
+        </div>
+        <button class="icon-btn" id="menu-btn" aria-label="Options" title="Options">···</button>
+      </div>
+    </header>
+
+    <main class="layout">
+      <aside class="rail rail--left">
+        <div class="panel">
+          <div class="panel__head">
+            <span class="panel__label">If you stand</span>
+            <span class="dot" id="odds-dot"></span>
+          </div>
+          <div class="odds-row">
+            <span>Win</span>
+            <div class="bar bar--win"><span class="bar__fill" id="win-bar"></span></div>
+            <b id="win-pct">—</b>
+          </div>
+          <div class="odds-row">
+            <span>Push</span>
+            <div class="bar bar--push"><span class="bar__fill" id="push-bar"></span></div>
+            <b id="push-pct">—</b>
+          </div>
+          <div class="odds-row">
+            <span>Lose</span>
+            <div class="bar bar--lose"><span class="bar__fill" id="lose-bar"></span></div>
+            <b id="lose-pct">—</b>
+          </div>
+          <div class="bust-block">
+            <span>Bust on next card</span>
+            <b id="bust-pct">—</b>
+          </div>
+          <div class="stat-note" id="odds-note">
+            Composition of the live shoe, dealer stands on soft 17.
+          </div>
+        </div>
+      </aside>
+
+      <section class="bj-table">
+        <div class="bj-block bj-block--dealer">
+          <div class="bj-label">Dealer <b id="dealer-total">—</b></div>
+          <div class="cards" id="dealer-cards"></div>
+        </div>
+
+        <div class="bj-center">
+          <div class="shoe">
+            <span>Shoe</span>
+            <div class="shoe__meter" aria-hidden="true">
+              <span class="shoe__fill" id="shoe-fill"></span>
+            </div>
+            <span id="shoe-pct">100%</span>
+          </div>
+          <div class="bj-banner" id="bj-banner"></div>
+        </div>
+
+        <div class="bj-block bj-block--player">
+          <div class="hands" id="hands"></div>
+          <div class="bj-label">You <b id="player-total">—</b></div>
+        </div>
+
+        <div class="bj-actions" id="bj-actions"></div>
+      </section>
+
+      <aside class="rail">
+        <div class="panel">
+          <div class="panel__head">
+            <span class="panel__label">Table</span>
+            <span class="panel__hint" id="dealer-up">—</span>
+          </div>
+          <div class="stat-line"><span>Bet</span><b id="meta-bet">25</b></div>
+          <div class="stat-line"><span>Bankroll</span><b id="meta-bankroll">5,000</b></div>
+          <div class="stat-line"><span>Limits</span><b id="meta-limits">5 – 250</b></div>
+        </div>
+
+        <div class="panel" id="hint-panel"></div>
+
+        <div class="panel">
+          <div class="panel__head"><span class="panel__label">Lifetime</span></div>
+          <div class="stat-line"><span>Hands</span><b id="s-hands">0</b></div>
+          <div class="stat-line"><span>W / L / P</span><b id="s-wl">0 / 0 / 0</b></div>
+          <div class="stat-line"><span>Net</span><b id="s-net">0</b></div>
+        </div>
+      </aside>
+    </main>
+
+    <script src="assets/js/core/rng.js"></script>
+    <script src="assets/js/core/cards.js"></script>
+    <script src="assets/js/core/money.js"></script>
+    <script src="assets/js/core/storage.js"></script>
+    <script src="assets/js/core/difficulty.js"></script>
+    <script src="assets/js/core/dom.js"></script>
+    <script src="assets/js/core/card-ui.js"></script>
+    <script src="assets/js/core/ui.js"></script>
+    <script src="assets/js/blackjack/odds.js"></script>
+    <script src="assets/js/blackjack/engine.js"></script>
+    <script src="assets/js/blackjack/ui.js"></script>
+  </body>
+</html>

@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Poker — Games</title>
+    <meta name="description" content="Heads-up no-limit hold'em against a bot, with live equity." />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23F0B429'/%3E%3Cpath d='M16 7l7 9-7 9-7-9z' fill='%230a0b0d'/%3E%3C/svg%3E"
+    />
+    <link rel="stylesheet" href="assets/css/tokens.css" />
+    <link rel="stylesheet" href="assets/css/base.css" />
+    <link rel="stylesheet" href="assets/css/poker.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <a class="brand" href="index.html"><span class="brand__mark"></span>Games</a>
+      <div class="topbar__mid">
+        <span class="game-title">Heads-Up No-Limit Hold'em</span>
+      </div>
+      <div class="topbar__right">
+        <div class="seg" id="difficulty" role="group" aria-label="Bot difficulty"></div>
+        <div class="wallet">
+          <span class="wallet__label">Stack</span>
+          <span class="wallet__value" id="wallet-value">1,000</span>
+        </div>
+        <button class="icon-btn" id="menu-btn" aria-label="Options" title="Options">···</button>
+      </div>
+    </header>
+
+    <main class="layout">
+      <aside class="rail rail--left">
+        <div class="panel">
+          <div class="panel__head">
+            <span class="panel__label">Win probability</span>
+            <span class="dot eq-live" id="eq-dot"></span>
+          </div>
+          <div class="stat-big">
+            <span id="win-pct">—</span><span class="stat-big__unit">%</span>
+          </div>
+          <div class="bar" aria-hidden="true">
+            <span class="bar__fill" id="win-bar"></span>
+            <span class="bar__tie" id="tie-bar"></span>
+          </div>
+          <div class="stat-line"><span>Tie</span><b id="tie-pct">—</b></div>
+          <div class="stat-note" id="eq-note">Against a random hand, 20,000 runouts.</div>
+        </div>
+
+        <div class="panel">
+          <div class="panel__head">
+            <span class="panel__label">Starting hands</span>
+            <span class="panel__hint">Pre-flop</span>
+          </div>
+          <div id="hand-chart" role="img" aria-label="Starting hand chart. Number is equity against a random hand."></div>
+          <div class="chart-detail" id="chart-detail">—</div>
+          <div class="chart-legend" aria-hidden="true">
+            <span>Weak</span>
+            <span class="chart-gradient"></span>
+            <span>Strong</span>
+          </div>
+          <div class="stat-note">
+            Equity vs a random hand. The highlighted cell is your hand.
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel__head">
+            <span class="panel__label">Hand rankings</span>
+            <span class="panel__hint">Best first</span>
+          </div>
+          <ol class="ranks">
+            <li>Royal flush</li>
+            <li>Straight flush</li>
+            <li>Four of a kind</li>
+            <li>Full house</li>
+            <li>Flush</li>
+            <li>Straight</li>
+            <li>Three of a kind</li>
+            <li>Two pair</li>
+            <li>One pair</li>
+            <li>High card</li>
+          </ol>
+        </div>
+      </aside>
+
+      <section class="table-shell">
+        <div class="table">
+          <div class="seat seat--bot">
+            <div class="seat__avatar">B</div>
+            <div class="seat__id">
+              <span class="seat__name">Bot</span>
+              <span class="seat__stack" id="bot-stack">1,000</span>
+            </div>
+            <div class="seat__cards" id="bot-cards"></div>
+            <div class="bot-action" id="bot-action" hidden></div>
+            <div class="seat__thinking hidden" id="bot-thinking" aria-label="Bot is thinking">
+              <span></span><span></span><span></span>
+            </div>
+          </div>
+
+          <div class="center">
+            <div class="pot" id="pot">Pot <b>0</b></div>
+            <div class="board" id="board"></div>
+            <div class="street-label" id="street-label">Pre-flop</div>
+            <div class="banner-slot">
+              <div class="banner" id="banner" hidden></div>
+            </div>
+          </div>
+
+          <div class="seat seat--hero">
+            <div class="seat__cards" id="hero-cards"></div>
+            <div class="seat__id">
+              <span class="seat__name">You</span>
+              <span class="seat__stack" id="hero-stack">1,000</span>
+            </div>
+            <div class="seat__avatar">Y</div>
+          </div>
+
+          <div class="action-bar" id="action-bar"></div>
+        </div>
+      </section>
+
+      <aside class="rail">
+        <div class="panel">
+          <div class="panel__head">
+            <span class="panel__label">Table</span>
+            <span class="panel__hint" id="street-hint">Pre-flop</span>
+          </div>
+          <div class="stat-line"><span>Pot</span><b id="meta-pot">0</b></div>
+          <div class="stat-line"><span>To call</span><b id="meta-call">0</b></div>
+          <div class="stat-line"><span>Blinds</span><b>10 / 20</b></div>
+        </div>
+
+        <div class="panel">
+          <div class="panel__head"><span class="panel__label">Opponent</span></div>
+          <div class="stat-line"><span>Profile</span><b id="opp-style">Medium</b></div>
+          <div class="stat-note" id="opp-blurb"></div>
+        </div>
+
+        <div class="panel">
+          <div class="panel__head"><span class="panel__label">This hand</span></div>
+          <div class="history" id="history">
+            <span class="history__empty">No action yet.</span>
+          </div>
+        </div>
+      </aside>
+    </main>
+
+    <script src="assets/js/core/rng.js"></script>
+    <script src="assets/js/core/cards.js"></script>
+    <script src="assets/js/core/money.js"></script>
+    <script src="assets/js/core/storage.js"></script>
+    <script src="assets/js/core/difficulty.js"></script>
+    <script src="assets/js/core/dom.js"></script>
+    <script src="assets/js/core/card-ui.js"></script>
+    <script src="assets/js/core/ui.js"></script>
+    <script src="assets/js/poker/evaluator.js"></script>
+    <script src="assets/js/poker/chart.js"></script>
+    <script src="assets/js/poker/equity.js"></script>
+    <script src="assets/js/poker/engine.js"></script>
+    <script src="assets/js/poker/bot.js"></script>
+    <script src="assets/js/poker/ui.js"></script>
+  </body>
+</html>
