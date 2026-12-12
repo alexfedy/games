@@ -163,7 +163,6 @@
       peeked: null,
       penaltyFlash: null,
       givePending: null,
-      ditch: null,
       openingLeft: 2,
     };
 
@@ -190,7 +189,6 @@
     state.race = null;
     state.effect = null;
     state.peeked = null;
-    state.ditch = null;
     state.phase = "draw";
     state.round += 1;
 
@@ -252,7 +250,7 @@
     return resolve(state);
   }
 
-  // ditch the drawn card: play it, then let the drawer look at one of their own cards
+  // ditch the drawn card: play it immediately, with no free look
   function discard(state) {
     if (state.phase !== "swap" || !state.drawn) {
       return { ok: false, reason: "nothing-drawn" };
@@ -261,72 +259,34 @@
     var card = state.drawn;
     state.drawn = null;
 
-    var pending = { card: card, race: null, effect: null, rat: false };
-
     if (card.kind === "rat") {
       var e = entry(card);
       e.known[who] = true;
       state.players[who].scene.push(e);
-      pending.rat = true;
+      state.phase = "end";
       log(state, who, "Ditches the Rat \u2014 it runs straight home.");
-    } else {
-      state.play.push(card);
-      log(state, who, "Ditches and plays " + publicName(card) + ".");
+      return { ok: true, event: "rat", card: card };
+    }
 
-      if (card.kind === "witness" || card.kind === "meatball") {
-        var wv = card.kind === "witness" ? card.wv : 0;
-        var canRace = false;
-        for (var p = 0; p < state.players.length; p++) {
-          if (findMatch(state, p, wv) !== -1) canRace = true;
+    state.play.push(card);
+    log(state, who, "Ditches and plays " + publicName(card) + ".");
+
+    if (card.kind === "witness" || card.kind === "meatball") {
+      var wv = card.kind === "witness" ? card.wv : 0;
+      state.phase = "end";
+      for (var p = 0; p < state.players.length; p++) {
+        if (findMatch(state, p, wv) !== -1) {
+          state.phase = "race";
+          state.race = { wv: wv, card: card, resolved: false };
+          return { ok: true, event: "race", race: state.race, card: card };
         }
-        if (canRace) pending.race = { wv: wv, card: card, resolved: false };
-      } else {
-        pending.effect = effectFor(card);
       }
+      return { ok: true, event: "end", card: card };
     }
 
-    state.ditch = pending;
-    state.phase = "ditchPeek";
-
-    if (!hasUnknown(state, who)) {
-      var done = finishDitchPeek(state);
-      done.ditched = true;
-      done.card = card;
-      return done;
-    }
-    return { ok: true, event: "ditch", card: card, needsPeek: true };
-  }
-
-  function ditchPeek(state, index) {
-    if (state.phase !== "ditchPeek") return { ok: false, reason: "not-ditching" };
-    var who = state.turn;
-    var scene = state.players[who].scene;
-    if (!scene[index]) return { ok: false, reason: "no-card" };
-    if (scene[index].known[who]) return { ok: false, reason: "already-known" };
-    scene[index].known[who] = true;
-    state.peeked = { player: who, owner: who, index: index, card: scene[index].card };
-    log(state, who, who === 0 ? "Checks one of their own cards." : "Checks one of its own cards.");
-    return { ok: true, card: scene[index].card };
-  }
-
-  function finishDitchPeek(state) {
-    if (state.phase !== "ditchPeek") return { ok: false, reason: "not-ditching" };
-    var d = state.ditch;
-    state.ditch = null;
-    state.peeked = null;
-
-    if (d && d.race) {
-      state.phase = "race";
-      state.race = d.race;
-      return { ok: true, event: "race", race: d.race };
-    }
-    if (d && d.effect) {
-      state.phase = "effect";
-      state.effect = d.effect;
-      return { ok: true, event: "effect", effect: d.effect };
-    }
-    state.phase = "end";
-    return { ok: true, event: "end" };
+    state.phase = "effect";
+    state.effect = effectFor(card);
+    return { ok: true, event: "effect", effect: state.effect, card: card };
   }
 
   function resolve(state) {
@@ -543,7 +503,6 @@
     state.peeked = null;
     state.penaltyFlash = null;
     state.givePending = null;
-    state.ditch = null;
 
     if (state.knockedBy != null) {
       state.turnsLeft -= 1;
@@ -794,8 +753,6 @@
     canTakeFromPlay: canTakeFromPlay,
     swap: swap,
     discard: discard,
-    ditchPeek: ditchPeek,
-    finishDitchPeek: finishDitchPeek,
     resolve: resolve,
     slam: slam,
     give: give,

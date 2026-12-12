@@ -27,8 +27,10 @@
   var selection = null;
   var kingpinMode = null;
   var pickMode = false;
-  var dealUntil = 0;
+  var dealPending = false;
   var settled = false;
+  var drawFlight = null;
+  var shownEntries = new WeakSet();
 
   var el = {
     wallet: document.getElementById("wallet-value"),
@@ -230,7 +232,6 @@
   function sceneClickable(owner) {
     if (!game) return false;
     if (game.phase === "race") return true;
-    if (game.phase === "ditchPeek" && game.turn === 0) return owner === 0;
     if (game.phase === "give") return owner === 0;
     if (game.phase === "swap" && game.turn === 0) return owner === 0 && pickMode;
     if (game.phase === "effect" && game.turn === 0 && game.effect) {
@@ -243,16 +244,22 @@
 
   /* ------------------------------- rendering ------------------------------- */
 
-  function paintScene(container, owner) {
+  function paintScene(container, owner, dealing) {
     container.innerHTML = "";
     var scene = game.players[owner].scene;
     var canClick = sceneClickable(owner);
     var revealAll = game.phase === "over";
-    var dealing = Date.now() < dealUntil;
 
     scene.forEach(function (entry, index) {
       var isReveal = reveal && reveal.owner === owner && reveal.index === index;
       var shown = revealAll || isReveal;
+      var flipIn = false;
+      if (shown) {
+        flipIn = !shownEntries.has(entry);
+        shownEntries.add(entry);
+      } else {
+        shownEntries.delete(entry);
+      }
       var selected =
         selection &&
         selection.some(function (s) {
@@ -260,19 +267,17 @@
         });
 
       var clickable = canClick;
-      if (game.phase === "ditchPeek" && owner === 0 && entry.known[0]) clickable = false;
 
       var flipDelay = isReveal ? 30 : owner * 40 + index * 55 + 120;
       var node = cardEl(entry.card, {
         faceDown: !shown,
-        flipIn: shown,
+        flipIn: flipIn,
         flipDelay: flipDelay,
         clickable: clickable,
         selected: selected,
         target:
           clickable &&
-          (game.phase === "ditchPeek" ||
-            (game.phase === "swap" && pickMode) ||
+          ((game.phase === "swap" && pickMode) ||
             (game.phase === "effect" && kingpinMode === "eliminate")),
         slot: shown ? null : index + 1,
         known: !shown && entry.known[0],
@@ -313,11 +318,8 @@
       text = game.race.wv === 0 ? "MEATBALL — SLAP IT" : "WITNESS " + game.race.wv + " — SLAP IT";
       live = true;
       isRace = true;
-    } else if (game.phase === "ditchPeek" && game.turn === 0) {
-      text = "DITCHED — FLIP ONE OF YOURS";
-      live = true;
     } else if (game.phase === "swap" && game.turn === 0) {
-      text = pickMode ? "PICK THE CARD TO REPLACE" : "KEEP IT OR DITCH IT";
+      text = pickMode ? "PICK THE CARD TO REPLACE" : "DRAG TO A CARD OR THE PILE";
       live = true;
     } else if (game.phase === "give") {
       text = "MATCHED — HAND OVER A CARD";
@@ -375,14 +377,20 @@
     var inHand = game.phase === "swap" && !!game.drawn;
     if (inHand) {
       var isYou = game.turn === 0;
+      var flying = isYou && drawFlight && drawFlight.card === game.drawn;
       el.drawn.classList.add("is-live");
-      el.drawn.appendChild(
-        cardEl(game.drawn, {
-          faceDown: !isYou,
-          size: "lg",
-          zone: "drawn",
-        })
-      );
+      var node = cardEl(game.drawn, {
+        faceDown: !isYou,
+        size: "lg",
+        zone: "drawn",
+        flipIn: flying,
+        flipDelay: flying ? 165 : 30,
+      });
+      if (isYou) {
+        node.classList.add("pc--draggable");
+        node.addEventListener("pointerdown", onDrawnPointerDown);
+      }
+      el.drawn.appendChild(node);
       el.drawnLabel.textContent = isYou ? "Your draw" : "Pigeon drew";
     } else {
       el.drawn.appendChild(h("div", { class: "pg-drawn__empty", text: "\u2014" }));
@@ -403,7 +411,7 @@
       el.notes.appendChild(
         h("div", {
           class: "notes-empty",
-          text: "Nothing memorised yet. Opening looks, cards you place and ditched peeks show up here.",
+          text: "Nothing memorised yet. Opening looks, cards you place and peeks show up here.",
         })
       );
       return;
@@ -458,9 +466,7 @@
 
     if (game.turn === 1 && game.phase !== "race") {
       var doing =
-        game.phase === "ditchPeek"
-          ? "checking a card"
-          : game.phase === "effect"
+        game.phase === "effect"
           ? "playing a power"
           : game.phase === "swap"
           ? "choosing what to play"
@@ -478,13 +484,6 @@
       return;
     }
 
-    if (game.phase === "ditchPeek") {
-      hint.innerHTML =
-        "Ditch taken. Flip <strong>one</strong> of your face-down cards to look at it \u2014 or skip the look.";
-      addBtn("Skip look", { onClick: skipDitchPeek });
-      return;
-    }
-
     if (game.phase === "give") {
       hint.innerHTML = "You took it off their pile. Click one of <strong>your</strong> cards to hand over.";
       return;
@@ -498,12 +497,12 @@
     if (game.phase === "swap" && game.drawn) {
       if (pickMode) {
         hint.innerHTML =
-          "Click the card you want to replace. That card goes onto the play pile and does its thing.";
+          "Click the card you want to replace, or drag the drawn card straight onto it. The replaced card goes onto the play pile and does its thing.";
         addBtn("Back", { onClick: resetPick });
         addBtn("Ditch instead", { onClick: doDitch });
       } else {
         hint.innerHTML =
-          "You drew <strong>" + cardLabel(game.drawn) + "</strong>. Keep it, or ditch it to flip one of your cards.";
+          "You drew <strong>" + cardLabel(game.drawn) + "</strong>. Drag it onto one of your cards to swap, or onto the play pile to ditch it.";
         addBtn("Keep it", {
           primary: true,
           title: "Swap the drawn card into your scene",
@@ -513,7 +512,7 @@
           },
         });
         addBtn("Ditch it", {
-          title: "Play the drawn card and look at one of your cards",
+          title: "Play the drawn card straight onto the pile",
           onClick: doDitch,
         });
       }
@@ -613,8 +612,10 @@
 
   function render() {
     if (!game) return;
-    paintScene(el.botScene, 1);
-    paintScene(el.youScene, 0);
+    var dealing = dealPending;
+    dealPending = false;
+    paintScene(el.botScene, 1, dealing);
+    paintScene(el.youScene, 0, dealing);
     paintTotals();
     paintPiles();
     paintDrawn();
@@ -641,8 +642,6 @@
         ? ""
         : game.phase === "draw"
         ? " \u00b7 your move"
-        : game.phase === "ditchPeek"
-        ? " \u00b7 looking"
         : game.phase === "swap"
         ? " \u00b7 in hand"
         : " \u00b7 your turn";
@@ -665,14 +664,17 @@
     if (!from.width || !to.width) return;
 
     var faceUp = opts.faceUp !== false;
-    var ghost = cardEl(card, { faceDown: !faceUp, size: "lg", zone: "ghost" });
+    var ghost = cardEl(card, {
+      faceDown: !faceUp,
+      size: "lg",
+      zone: "ghost",
+    });
     ghost.classList.add("is-ghost");
     ghost.style.left = from.left + "px";
     ghost.style.top = from.top + "px";
     ghost.style.width = from.width + "px";
     ghost.style.height = from.height + "px";
     ghost.style.setProperty("--w", from.width + "px");
-    ghost.classList.toggle("is-faceup", faceUp);
     document.body.appendChild(ghost);
 
     var dx = to.left - from.left;
@@ -680,17 +682,23 @@
     var scale = to.width / from.width;
     var anim = ghost.animate(
       [
-        { transform: "translate(0, 0) scale(1) rotate(0deg)", opacity: 1 },
+        { transform: "translate3d(0, 0, 0) scale(1) rotate(0deg)" },
         {
           transform:
-            "translate(" + dx * 0.55 + "px," + (dy * 0.55 - 22) + "px) scale(" +
-            (1 + scale) / 2 + ") rotate(3deg)",
-          opacity: 1,
-          offset: 0.55,
+            "translate3d(" +
+            dx * 0.55 +
+            "px," +
+            (dy * 0.55 - 18) +
+            "px,0) scale(" +
+            (1 + scale) / 2 +
+            ") rotate(2.5deg)",
+          offset: 0.6,
         },
-        { transform: "translate(" + dx + "px," + dy + "px) scale(" + scale + ") rotate(0deg)", opacity: 0.94 },
+        {
+          transform: "translate3d(" + dx + "px," + dy + "px,0) scale(" + scale + ") rotate(0deg)",
+        },
       ],
-      { duration: 460, easing: "cubic-bezier(.2,.7,.3,1)" }
+      { duration: 400, easing: "cubic-bezier(.2,.75,.3,1)" }
     );
     anim.onfinish = function () {
       ghost.remove();
@@ -707,6 +715,134 @@
     setTimeout(function () {
       n.classList.remove("is-flash");
     }, 650);
+  }
+
+  /* -------------------------------- dragging -------------------------------- */
+
+  var drag = null;
+
+  function onDrawnPointerDown(e) {
+    if (drag || busy || !game || game.phase !== "swap" || game.turn !== 0 || !game.drawn) return;
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+
+    var node = e.currentTarget;
+    var rect = node.getBoundingClientRect();
+    drag = {
+      id: e.pointerId,
+      node: node,
+      startX: e.clientX,
+      startY: e.clientY,
+      x: e.clientX,
+      y: e.clientY,
+      rect: rect,
+      active: false,
+      ghost: null,
+      dropEl: null,
+      dropKind: null,
+      dropIndex: -1,
+    };
+
+    window.addEventListener("pointermove", onDragMove, { passive: false });
+    window.addEventListener("pointerup", onDragEnd);
+    window.addEventListener("pointercancel", onDragCancel);
+  }
+
+  function startDragGhost() {
+    var ghost = cardEl(game.drawn, { size: "lg", zone: "drag" });
+    ghost.classList.add("is-ghost");
+    ghost.style.left = drag.rect.left + "px";
+    ghost.style.top = drag.rect.top + "px";
+    ghost.style.width = drag.rect.width + "px";
+    ghost.style.height = drag.rect.height + "px";
+    ghost.style.setProperty("--w", drag.rect.width + "px");
+    document.body.appendChild(ghost);
+
+    drag.ghost = ghost;
+    drag.active = true;
+    drag.node.classList.add("is-dragging");
+    document.body.classList.add("is-dragging-card");
+    updateDragGhost();
+  }
+
+  function updateDragGhost() {
+    if (!drag || !drag.ghost) return;
+    var dx = drag.x - drag.startX;
+    var dy = drag.y - drag.startY;
+    drag.ghost.style.transform =
+      "translate3d(" + dx + "px," + dy + "px,0) rotate(2deg) scale(1.04)";
+  }
+
+  function updateDropTarget() {
+    if (!drag) return;
+    var under = document.elementFromPoint(drag.x, drag.y);
+    var hand = null;
+    var pile = null;
+
+    if (under && under.closest) {
+      var pc = under.closest(".pc");
+      if (pc && pc.dataset.zone === "scene" && pc.dataset.owner === "0") hand = pc;
+      var slot = document.getElementById("play-slot");
+      if (slot && slot.contains(under)) pile = slot;
+    }
+
+    var dropEl = hand || pile;
+    if (dropEl !== drag.dropEl) {
+      if (drag.dropEl) drag.dropEl.classList.remove("is-drop");
+      if (dropEl) dropEl.classList.add("is-drop");
+    }
+    drag.dropEl = dropEl;
+    drag.dropKind = hand ? "hand" : pile ? "pile" : null;
+    drag.dropIndex = hand ? parseInt(hand.dataset.index, 10) : -1;
+  }
+
+  function onDragMove(e) {
+    if (!drag || e.pointerId !== drag.id) return;
+    drag.x = e.clientX;
+    drag.y = e.clientY;
+
+    if (!drag.active) {
+      var dx = drag.x - drag.startX;
+      var dy = drag.y - drag.startY;
+      if (dx * dx + dy * dy < 36) return;
+      startDragGhost();
+    }
+
+    e.preventDefault();
+    updateDragGhost();
+    updateDropTarget();
+  }
+
+  function onDragEnd(e) {
+    if (!drag || e.pointerId !== drag.id) return;
+    var wasActive = drag.active;
+    var kind = drag.dropKind;
+    var index = drag.dropIndex;
+    var from = drag.ghost ? drag.ghost.getBoundingClientRect() : drag.rect;
+    cleanupDrag();
+
+    if (!wasActive) return;
+    if (kind === "pile") {
+      doDitch(from);
+    } else if (kind === "hand" && index >= 0) {
+      humanSwap(index, from, true);
+    }
+  }
+
+  function onDragCancel(e) {
+    if (!drag || e.pointerId !== drag.id) return;
+    cleanupDrag();
+  }
+
+  function cleanupDrag() {
+    if (!drag) return;
+    if (drag.ghost) drag.ghost.remove();
+    if (drag.node) drag.node.classList.remove("is-dragging");
+    if (drag.dropEl) drag.dropEl.classList.remove("is-drop");
+    document.body.classList.remove("is-dragging-card");
+    window.removeEventListener("pointermove", onDragMove);
+    window.removeEventListener("pointerup", onDragEnd);
+    window.removeEventListener("pointercancel", onDragCancel);
+    drag = null;
   }
 
   function revealAndAdvance(owner, index, message, ms, then) {
@@ -750,19 +886,60 @@
     }
 
     pickMode = false;
+    drawFlight = { card: res.card, from: fromRect };
     render();
-    flyCard(res.card, fromRect, drawnRect(), { faceUp: true });
+    animateDrawFlight();
     toast("You drew " + cardLabel(res.card) + ".");
   }
 
-  function humanSwap(index) {
-    if (busy || !game || game.phase !== "swap" || game.turn !== 0 || !pickMode) return;
+  function animateDrawFlight() {
+    if (!drawFlight) return;
+    var flight = drawFlight;
+    drawFlight = null;
+
+    var node = document.querySelector('.pc[data-zone="drawn"]');
+    if (!node) return;
+    if (reducedMotion() || !flight.from) {
+      node.classList.add("is-faceup");
+      return;
+    }
+
+    var to = node.getBoundingClientRect();
+    if (!to.width) return;
+
+    var dx = flight.from.left - to.left;
+    var dy = flight.from.top - to.top;
+    var scale = flight.from.width / to.width;
+
+    node.animate(
+      [
+        {
+          transform:
+            "translate3d(" + dx + "px," + dy + "px,0) scale(" + scale + ") rotate(-3deg)",
+          opacity: 0.9,
+        },
+        {
+          transform:
+            "translate3d(" + dx * 0.4 + "px," + (dy * 0.4 - 14) + "px,0) scale(" +
+            (1 + scale) / 2 + ") rotate(1.5deg)",
+          opacity: 1,
+          offset: 0.6,
+        },
+        { transform: "translate3d(0,0,0) scale(1) rotate(0deg)", opacity: 1 },
+      ],
+      { duration: 320, easing: "cubic-bezier(.2,.8,.3,1)" }
+    );
+  }
+
+  function humanSwap(index, fromRect, force) {
+    if (busy || !game || game.phase !== "swap" || game.turn !== 0) return;
+    if (!pickMode && !force) return;
     if (!game.players[0].scene[index] || !game.drawn) return;
 
     var slotRect = sceneRect(0, index);
     var slotCard = game.players[0].scene[index].card;
     var drawnCard = game.drawn;
-    var sourceRect = drawnRect();
+    var sourceRect = fromRect || drawnRect();
 
     var res = E.swap(game, index);
     pickMode = false;
@@ -778,78 +955,24 @@
     handleOutcome(res);
   }
 
-  function doDitch() {
+  function doDitch(fromRect) {
     if (busy || !game || game.phase !== "swap" || game.turn !== 0) return;
     var card = game.drawn;
     if (!card) return;
 
-    var sourceRect = drawnRect();
+    var sourceRect = fromRect || drawnRect();
     var res = E.discard(game);
     if (!res.ok) return;
 
     pickMode = false;
     render();
 
-    if (card.kind === "rat") {
+    if (res.event === "rat") {
       flyCard(card, sourceRect, sceneRect(0, game.players[0].scene.length - 1), { faceUp: false });
     } else {
       flyCard(card, sourceRect, playTopRect(), { faceUp: true });
     }
-
-    if (game.phase === "ditchPeek") {
-      toast("Ditched " + cardLabel(card) + ". Flip one of your cards.");
-      return;
-    }
-    handleDitchOutcome();
-  }
-
-  function humanDitchPeek(index) {
-    if (busy || !game || game.phase !== "ditchPeek" || game.turn !== 0) return;
-    var res = E.ditchPeek(game, index);
-    if (!res.ok) {
-      toast("That card is already known.");
-      return;
-    }
-
-    var node = cardNode(0, index);
-    if (node) node.classList.add("is-faceup");
-    busy = true;
-
-    var hint = el.actions.querySelector(".pg-hint");
-    if (hint) hint.textContent = "You look at " + cardLabel(res.card) + "\u2026";
-    var skip = el.actions.querySelector("button");
-    if (skip) skip.disabled = true;
-
-    toast("You look at " + cardLabel(res.card) + ".");
-    raceTimer = setTimeout(function () {
-      raceTimer = null;
-      busy = false;
-      if (!game || game.phase !== "ditchPeek") return;
-      E.finishDitchPeek(game);
-      handleDitchOutcome();
-    }, 1100);
-  }
-
-  function skipDitchPeek() {
-    if (busy || !game || game.phase !== "ditchPeek") return;
-    E.finishDitchPeek(game);
-    handleDitchOutcome();
-  }
-
-  function handleDitchOutcome() {
-    if (!game) return;
-    if (game.phase === "race") {
-      openRace();
-      return;
-    }
-    if (game.phase === "effect") {
-      kingpinMode = null;
-      selection = null;
-      render();
-      return;
-    }
-    render();
-    scheduleAdvance(700);
+    handleOutcome(res);
   }
 
   function handleOutcome(res) {
@@ -888,11 +1011,6 @@
       return;
     }
     if (busy) return;
-
-    if (game.phase === "ditchPeek" && game.turn === 0) {
-      humanDitchPeek(index);
-      return;
-    }
 
     if (game.phase === "swap" && game.turn === 0 && pickMode) {
       humanSwap(index);
@@ -1184,8 +1302,9 @@
       return;
     }
 
+    drawFlight = { card: res.card, from: sourceRect };
     render();
-    flyCard(res.card, sourceRect, drawnRect(), { faceUp: from === "play" });
+    animateDrawFlight();
     botTimer = setTimeout(function () {
       botTimer = null;
       botDecide();
@@ -1239,53 +1358,13 @@
     }
 
     render();
-    if (card.kind === "rat") {
+    if (res.event === "rat") {
       flyCard(card, sourceRect, sceneRect(1, game.players[1].scene.length - 1), { faceUp: false });
     } else {
       flyCard(card, sourceRect, playTopRect(), { faceUp: true });
     }
 
-    if (game.phase === "ditchPeek") {
-      botTimer = setTimeout(function () {
-        botTimer = null;
-        if (!game || game.phase !== "ditchPeek") {
-          botAfterDitch();
-          return;
-        }
-        var idx = -1;
-        game.players[1].scene.forEach(function (entry, i) {
-          if (!entry.known[1]) idx = i;
-        });
-        if (idx >= 0) E.ditchPeek(game, idx);
-        botTimer = setTimeout(function () {
-          botTimer = null;
-          if (game && game.phase === "ditchPeek") E.finishDitchPeek(game);
-          botAfterDitch();
-        }, 420);
-      }, 380);
-      return;
-    }
-
-    botAfterDitch();
-  }
-
-  function botAfterDitch() {
-    if (!game) return;
-    if (game.phase === "race") {
-      openRace();
-      return;
-    }
-    if (game.phase === "effect") {
-      render();
-      botTimer = setTimeout(function () {
-        botTimer = null;
-        botEffect();
-      }, 500);
-      return;
-    }
-    busy = false;
-    render();
-    scheduleAdvance(720);
+    botAfterAction(res);
   }
 
   function botAfterAction(res) {
@@ -1539,7 +1618,7 @@
         E.openingPeek(game, index);
       });
       wrap.remove();
-      dealUntil = Date.now() + 480;
+      dealPending = true;
       render();
       maybeBot();
     });
@@ -1573,13 +1652,15 @@
     busy = false;
     pickMode = false;
     settled = false;
+    drawFlight = null;
+    shownEntries = new WeakSet();
 
     game = E.create({ rng: rng, first: 0 });
     save.pigeon = save.pigeon || {};
     save.pigeon.difficulty = tier;
     G.Storage.save(save);
 
-    dealUntil = Date.now() + 820;
+    dealPending = true;
     render();
     showOpening();
   }

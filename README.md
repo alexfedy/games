@@ -37,11 +37,11 @@ Your stack is returned to the wallet when you leave the table.
 
 **Stool Pigeon** — four cards go face down in front of you and the Pigeon, laid
 out 2×2. You choose which two of yours to flip and memorise before the table goes
-dark. Draw, then either keep the card (swap it into your scene; the card you
-replace is played) or ditch it (it is played immediately, and you get one look at
-a face-down card of your own). When a witness hits the pile you have about a
-second and a half to slap the same number from either crime scene. Click a card
-to act; the bar under the table always says what is legal.
+dark. Draw, then drag the card onto one of your cards to swap it in (the replaced
+card is played), or drag it onto the play pile to ditch it. When a witness hits
+the pile you have about a second and a half to slap the same number from either
+crime scene. Click a card to act; the bar under the table always says what is
+legal.
 
 The wallet is shared. If a table goes broke, options offer a bankroll reset
 without wiping lifetime stats. Stool Pigeon costs nothing to play — it keeps its
@@ -95,9 +95,9 @@ You may not take a face-up pigeon card off the play pile with your draw, and you
 may not slap a witness onto a pigeon card that happens to share its point value.
 
 Ditched cards are played, so they behave like any other card on the pile: a
-ditched witness can start a race, and a ditched power resolves its effect. After
-the ditch you may flip one of your own face-down cards. If every card in your
-scene is already known the look is skipped and play moves straight on.
+ditched witness can start a race, and a ditched power resolves its effect. The
+only looks you get are the two opening looks and the Stool Pigeon and Vendetta
+powers — nothing else reveals your own cards.
 
 Knocking ends your turn and gives the other player one last turn, then both
 scenes are revealed. Lowest total wins; ties go to fewest cards, then the lowest
@@ -170,7 +170,7 @@ The suites cover:
 - blackjack payouts, doubles, splits, split aces, reshuffling, and bankroll
   conservation under 20,000 hands of basic strategy
 - Stool Pigeon deck composition (54 cards, 40 witnesses, 3/3/3/3 powers),
-  dealing and the choose-two opening peek, draw-swap-resolution, ditching and
-  the ditch look, the stacking race and wrong-card penalties, the give-back rule,
-  the rat bounce, every pigeon effect, scoring including the rat's draw-pile
-  value, knock and tiebreaks, and termination over random self-play
+  dealing and the choose-two opening peek, draw-swap-resolution, ditching, the
+  stacking race and wrong-card penalties, the give-back rule, the rat bounce,
+  every pigeon effect, scoring including the rat's draw-pile value, knock and
+  tiebreaks, and termination over random self-play
