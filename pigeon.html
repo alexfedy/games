@@ -10,13 +10,13 @@
     />
     <link
       rel="icon"
-      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23F0B429'/%3E%3Cpath d='M16 7l7 9-7 9-7-9z' fill='%230a0b0d'/%3E%3C/svg%3E"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23d7263d'/%3E%3Cpath d='M16 7l7 9-7 9-7-9z' fill='%23fff'/%3E%3C/svg%3E"
     />
     <link rel="stylesheet" href="assets/css/tokens.css" />
     <link rel="stylesheet" href="assets/css/base.css" />
     <link rel="stylesheet" href="assets/css/pigeon.css" />
   </head>
-  <body>
+  <body class="pg-page">
     <header class="topbar">
       <a class="brand" href="index.html"><span class="brand__mark"></span>Games</a>
       <div class="topbar__mid"><span class="game-title">Stool Pigeon</span></div>
@@ -55,12 +55,17 @@
           <div class="pg-piles">
             <div class="pg-piles__slot">
               <button class="pile-btn" id="draw-btn" type="button" aria-label="Draw pile">
-                <div class="pc pc--back pc--sm" aria-hidden="true">
-                  <span class="pc__back-mark">◈</span>
+                <div class="pc pc--lg" aria-hidden="true">
+                  <div class="pc__side pc__back"><span class="pc__back-mark"></span></div>
                 </div>
                 <span class="pg-count" id="draw-count">0</span>
               </button>
               <small>Draw</small>
+            </div>
+
+            <div class="pg-piles__slot pg-piles__slot--drawn">
+              <div class="pg-drawn" id="drawn-slot" aria-live="polite"></div>
+              <small id="drawn-label">In hand</small>
             </div>
 
             <div class="pg-piles__slot">
@@ -105,9 +110,10 @@
           <h2>How it works</h2>
           <div class="rules-list">
             <div><em>Goal</em><span>Lowest point total in your crime scene wins.</span></div>
-            <div><em>Turn</em><span>Draw, swap it in, and the card you swap out gets played.</span></div>
+            <div><em>Deal</em><span>Four cards in a 2×2. Look at any two, once.</span></div>
+            <div><em>Turn</em><span>Draw, then keep it (swap it in) or ditch it. Ditching lets you flip one of your cards.</span></div>
             <div><em>Witness</em><span>A number hits the pile — slap the same number from any scene.</span></div>
-            <div><em>Powers</em><span>Face cards peek, eliminate, plant or swap.</span></div>
+            <div><em>Powers</em><span>Face cards peek, eliminate, plant or swap when played.</span></div>
             <div><em>Knock</em><span>Stop drawing. One last turn each, then reveal.</span></div>
             <div><em>Deck</em><span>A–10 are witnesses, J/Q/K are powers, jokers are Meatball and Rat.</span></div>
           </div>

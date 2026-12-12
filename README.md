@@ -35,11 +35,13 @@ Your stack is returned to the wallet when you leave the table.
 **Blackjack** — pick a chip, then Deal. `H` hit, `S` stand, `D` double, `P` split,
 `Space` deal the next hand.
 
-**Stool Pigeon** — four cards go face down in front of you and the Pigeon. You
-get one look at your two bottom cards, then everything is memory. Draw, swap the
-new card in, and the card you swap out gets played. When a witness hits the pile
-you have about a second and a half to slap the same number from either crime
-scene. Click a card to act; the bar under the table always says what is legal.
+**Stool Pigeon** — four cards go face down in front of you and the Pigeon, laid
+out 2×2. You choose which two of yours to flip and memorise before the table goes
+dark. Draw, then either keep the card (swap it into your scene; the card you
+replace is played) or ditch it (it is played immediately, and you get one look at
+a face-down card of your own). When a witness hits the pile you have about a
+second and a half to slap the same number from either crime scene. Click a card
+to act; the bar under the table always says what is legal.
 
 The wallet is shared. If a table goes broke, options offer a bankroll reset
 without wiping lifetime stats. Stool Pigeon costs nothing to play — it keeps its
@@ -80,8 +82,9 @@ are Bamboozle, and the jokers are Meatball and Rat.
 - **Stool Pigeon** — look at any face-down card.
 - **Bamboozle** — swap any two face-down cards, yours or theirs.
 - **Vendetta** — look at a card, then swap any two.
-- **Rat** — never leaves by being played. It bounces back into your scene and you
-  keep the card you drew. It only escapes through a swap or an elimination.
+- **Rat** — never leaves by being played. Whether it is swapped out or ditched, it
+  bounces back into the owner's scene, where that owner now knows it. It only
+  escapes through a swap or an elimination.
 - **Meatball** — a witness worth zero. Only one exists, so it can never be
   matched.
 
@@ -90,6 +93,11 @@ played on top. Matching from the other player's scene costs you one of your own
 cards. A wrong slap returns the card and adds a penalty card from the draw pile.
 You may not take a face-up pigeon card off the play pile with your draw, and you
 may not slap a witness onto a pigeon card that happens to share its point value.
+
+Ditched cards are played, so they behave like any other card on the pile: a
+ditched witness can start a race, and a ditched power resolves its effect. After
+the ditch you may flip one of your own face-down cards. If every card in your
+scene is already known the look is skipped and play moves straight on.
 
 Knocking ends your turn and gives the other player one last turn, then both
 scenes are revealed. Lowest total wins; ties go to fewest cards, then the lowest
@@ -162,7 +170,7 @@ The suites cover:
 - blackjack payouts, doubles, splits, split aces, reshuffling, and bankroll
   conservation under 20,000 hands of basic strategy
 - Stool Pigeon deck composition (54 cards, 40 witnesses, 3/3/3/3 powers),
-  dealing and the opening peek, draw-swap-resolution, the stacking race and
-  wrong-card penalties, the give-back rule, the rat bounce, every pigeon effect,
-  scoring including the rat's draw-pile value, knock and tiebreaks, and
-  termination over random self-play
+  dealing and the choose-two opening peek, draw-swap-resolution, ditching and
+  the ditch look, the stacking race and wrong-card penalties, the give-back rule,
+  the rat bounce, every pigeon effect, scoring including the rat's draw-pile
+  value, knock and tiebreaks, and termination over random self-play

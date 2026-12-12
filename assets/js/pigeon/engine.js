@@ -33,6 +33,7 @@
   };
 
   var SUITS = ["c", "d", "h", "s"];
+  var SUIT_GLYPH = { c: "\u2663", d: "\u2666", h: "\u2665", s: "\u2660" };
 
   function cid(card) {
     if (!card) return "";
@@ -98,6 +99,22 @@
     if (state.log.length > 60) state.log.shift();
   }
 
+  function hasUnknown(state, who) {
+    var scene = state.players[who].scene;
+    for (var i = 0; i < scene.length; i++) {
+      if (!scene[i].known[who]) return true;
+    }
+    return false;
+  }
+
+  function publicName(card) {
+    if (!card) return "card";
+    if (card.kind === "witness") return card.wv + (SUIT_GLYPH[card.s] || "");
+    if (card.kind === "meatball") return "Meatball";
+    if (card.kind === "rat") return "Rat";
+    return KINDS[card.kind].label;
+  }
+
   /* ---------------------------- setup ---------------------------- */
 
   function create(opts) {
@@ -123,12 +140,9 @@
       for (var c = 0; c < 4; c++) players[p].scene.push(entry(deck.pop()));
     }
 
-    // each player peeks once at their two bottom cards (positions 2 and 3)
-    for (var q = 0; q < players.length; q++) {
-      var scene = players[q].scene;
-      scene[2].known[q] = true;
-      scene[3].known[q] = true;
-    }
+    // The bot remembers its bottom two. You choose any two in the opening peek.
+    players[1].scene[2].known[1] = true;
+    players[1].scene[3].known[1] = true;
 
     var state = {
       v: 1,
@@ -149,11 +163,24 @@
       peeked: null,
       penaltyFlash: null,
       givePending: null,
+      ditch: null,
+      openingLeft: 2,
     };
 
-    log(state, -1, "Four cards each, face down. The bottom two are yours to remember.");
+    log(state, -1, "Four cards each, face down. Look at any two of yours.");
     beginTurn(state);
     return state;
+  }
+
+  // the human's two opening looks; pick any two cards in their own scene
+  function openingPeek(state, index) {
+    if (!state.openingLeft) return { ok: false, reason: "no-looks-left" };
+    var scene = state.players[0].scene;
+    if (!scene[index]) return { ok: false, reason: "no-card" };
+    if (scene[index].known[0]) return { ok: false, reason: "already-known" };
+    scene[index].known[0] = true;
+    state.openingLeft -= 1;
+    return { ok: true, card: scene[index].card, left: state.openingLeft };
   }
 
   function beginTurn(state) {
@@ -163,6 +190,7 @@
     state.race = null;
     state.effect = null;
     state.peeked = null;
+    state.ditch = null;
     state.phase = "draw";
     state.round += 1;
 
@@ -220,8 +248,85 @@
     state.drawn = null;
     state.swapped = gone.card;
     state.phase = "resolve";
-    log(state, state.turn, "Swapped a card out of the scene.");
+    log(state, state.turn, "Swaps a card into the scene.");
     return resolve(state);
+  }
+
+  // ditch the drawn card: play it, then let the drawer look at one of their own cards
+  function discard(state) {
+    if (state.phase !== "swap" || !state.drawn) {
+      return { ok: false, reason: "nothing-drawn" };
+    }
+    var who = state.turn;
+    var card = state.drawn;
+    state.drawn = null;
+
+    var pending = { card: card, race: null, effect: null, rat: false };
+
+    if (card.kind === "rat") {
+      var e = entry(card);
+      e.known[who] = true;
+      state.players[who].scene.push(e);
+      pending.rat = true;
+      log(state, who, "Ditches the Rat \u2014 it runs straight home.");
+    } else {
+      state.play.push(card);
+      log(state, who, "Ditches and plays " + publicName(card) + ".");
+
+      if (card.kind === "witness" || card.kind === "meatball") {
+        var wv = card.kind === "witness" ? card.wv : 0;
+        var canRace = false;
+        for (var p = 0; p < state.players.length; p++) {
+          if (findMatch(state, p, wv) !== -1) canRace = true;
+        }
+        if (canRace) pending.race = { wv: wv, card: card, resolved: false };
+      } else {
+        pending.effect = effectFor(card);
+      }
+    }
+
+    state.ditch = pending;
+    state.phase = "ditchPeek";
+
+    if (!hasUnknown(state, who)) {
+      var done = finishDitchPeek(state);
+      done.ditched = true;
+      done.card = card;
+      return done;
+    }
+    return { ok: true, event: "ditch", card: card, needsPeek: true };
+  }
+
+  function ditchPeek(state, index) {
+    if (state.phase !== "ditchPeek") return { ok: false, reason: "not-ditching" };
+    var who = state.turn;
+    var scene = state.players[who].scene;
+    if (!scene[index]) return { ok: false, reason: "no-card" };
+    if (scene[index].known[who]) return { ok: false, reason: "already-known" };
+    scene[index].known[who] = true;
+    state.peeked = { player: who, owner: who, index: index, card: scene[index].card };
+    log(state, who, who === 0 ? "Checks one of their own cards." : "Checks one of its own cards.");
+    return { ok: true, card: scene[index].card };
+  }
+
+  function finishDitchPeek(state) {
+    if (state.phase !== "ditchPeek") return { ok: false, reason: "not-ditching" };
+    var d = state.ditch;
+    state.ditch = null;
+    state.peeked = null;
+
+    if (d && d.race) {
+      state.phase = "race";
+      state.race = d.race;
+      return { ok: true, event: "race", race: d.race };
+    }
+    if (d && d.effect) {
+      state.phase = "effect";
+      state.effect = d.effect;
+      return { ok: true, event: "effect", effect: d.effect };
+    }
+    state.phase = "end";
+    return { ok: true, event: "end" };
   }
 
   function resolve(state) {
@@ -232,13 +337,16 @@
     if (card.kind === "rat") {
       // the rat scurries home and you keep the card you drew
       var me = state.players[state.turn];
-      me.scene.push(entry(card));
-      log(state, state.turn, "The Rat runs straight back into the scene — you keep the new card.");
+      var e = entry(card);
+      e.known[state.turn] = true;
+      me.scene.push(e);
+      log(state, state.turn, "The Rat runs straight back into the scene \u2014 you keep the new card.");
       state.phase = "end";
       return { ok: true, event: "rat", card: card };
     }
 
     state.play.push(card);
+    log(state, state.turn, "Plays " + publicName(card) + ".");
 
     if (card.kind === "witness" || card.kind === "meatball") {
       state.phase = "race";
@@ -257,7 +365,6 @@
     // pigeon card: set up its effect
     state.phase = "effect";
     state.effect = effectFor(card);
-    log(state, state.turn, cardName(card) + " played.");
     return { ok: true, event: "effect", effect: state.effect, card: card };
   }
 
@@ -344,6 +451,7 @@
     if (state.givePending) to = state.givePending.to;
     giver.scene.splice(index, 1);
     var e = entry(card.card);
+    e.known[from] = true; // the giver knows the card and where it went
     state.players[to].scene.push(e);
     state.givePending = null;
     state.phase = "end";
@@ -435,6 +543,7 @@
     state.peeked = null;
     state.penaltyFlash = null;
     state.givePending = null;
+    state.ditch = null;
 
     if (state.knockedBy != null) {
       state.turnsLeft -= 1;
@@ -595,6 +704,19 @@
     return scene.length - 1;
   }
 
+  // would the bot rather play the drawn card than swap it in?
+  function botDitchWanted(state, tier) {
+    var drawn = state.drawn;
+    if (!drawn) return false;
+    if (drawn.kind === "rat" || drawn.kind === "meatball") return false;
+    var prof = botProfile(tier);
+    if (drawn.kind === "witness") {
+      var unknown = hasUnknown(state, 1);
+      return unknown && playPriority(drawn, state) >= (prof.greedy > 0.7 ? 5 : 6);
+    }
+    return true; // face cards are worth playing for their power
+  }
+
   // bot kingpin: plant a card on the human when it can, else dump its own worst
   function botKingpinChoice(state, tier) {
     var prof = botProfile(tier);
@@ -663,12 +785,17 @@
     KINDS: KINDS,
     buildDeck: buildDeck,
     create: create,
+    openingPeek: openingPeek,
     clone: clone,
     cid: cid,
     cardName: cardName,
+    publicName: publicName,
     draw: draw,
     canTakeFromPlay: canTakeFromPlay,
     swap: swap,
+    discard: discard,
+    ditchPeek: ditchPeek,
+    finishDitchPeek: finishDitchPeek,
     resolve: resolve,
     slam: slam,
     give: give,
@@ -687,9 +814,11 @@
     findMatch: findMatch,
     beginTurn: beginTurn,
     knownCards: knownCards,
+    hasUnknown: hasUnknown,
     botProfile: botProfile,
     botDrawChoice: botDrawChoice,
     botSwapChoice: botSwapChoice,
+    botDitchWanted: botDitchWanted,
     botKingpinChoice: botKingpinChoice,
     botSwapTargets: botSwapTargets,
     botSlam: botSlam,

@@ -75,6 +75,23 @@
   overflow: hidden;
 }
 
+.hub-grid .game-card:nth-child(3) .game-card__visual {
+  background:
+    radial-gradient(70% 90% at 50% 110%, rgba(215, 38, 61, 0.14), transparent 70%),
+    #0b0d10;
+}
+
+#pg-fan .card--back {
+  background:
+    radial-gradient(circle at 50% 45%, rgba(255, 255, 255, 0.16), transparent 60%),
+    repeating-linear-gradient(45deg, #bd1733 0 5px, #a5102a 5px 10px);
+  border-color: rgba(255, 255, 255, 0.18);
+}
+
+#pg-fan .card--back::after {
+  border-color: rgba(255, 255, 255, 0.22);
+}
+
 .game-card__visual::after {
   content: "";
   position: absolute;
