@@ -15,7 +15,7 @@
     { key: "hard", label: "Hard", title: "Fast hands, sharp memory" },
   ];
 
-  var RACE_MS = 1600;
+  var RACE_MS = 3200;
 
   var game = null;
   var busy = false;

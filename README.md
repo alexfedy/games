@@ -40,7 +40,7 @@ out 2×2. You choose which two of yours to flip and memorise before every card
 goes back face down. Draw, then swap the card into your scene (the replaced card
 is played) or play the drawn card straight to the pile. A power card you just
 drew can be used for its action instead of kept. When a witness hits the pile you
-have about a second and a half to slap the same number from either crime scene.
+have about three seconds to slap the same number from either crime scene.
 Click a card to act; the bar under the table always says what is legal.
 
 The wallet is shared. If a table goes broke, options offer a bankroll reset

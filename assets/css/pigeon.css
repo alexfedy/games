@@ -862,7 +862,7 @@ body.is-dragging-card {
   border-radius: inherit;
   background: var(--pg-coral);
   transform-origin: left center;
-  animation: race-drain 1600ms linear both;
+  animation: race-drain 3200ms linear both;
 }
 
 /* ------------------------------- buttons ------------------------------- */
