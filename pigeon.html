@@ -6,11 +6,11 @@
     <title>Stool Pigeon — Games</title>
     <meta
       name="description"
-      content="Stool Pigeon played with a standard deck: a memory card game against a bot."
+      content="Stool Pigeon — the pigeon mafia memory card game. Play the 54-card deck against a bot."
     />
     <link
       rel="icon"
-      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23d7263d'/%3E%3Cpath d='M16 7l7 9-7 9-7-9z' fill='%23fff'/%3E%3C/svg%3E"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23e8654f'/%3E%3Ccircle cx='12' cy='13' r='3' fill='none' stroke='%23fdfaf2' stroke-width='1.8'/%3E%3Cpath d='M9 14l-3 1 3 1M15 16c4-1 7 1 7 5s-4 6-7 5-5-2-5-5' fill='none' stroke='%23fdfaf2' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"
     />
     <link rel="stylesheet" href="assets/css/tokens.css" />
     <link rel="stylesheet" href="assets/css/base.css" />
@@ -22,9 +22,9 @@
       <div class="topbar__mid"><span class="game-title">Stool Pigeon</span></div>
       <div class="topbar__right">
         <div class="seg" id="difficulty" role="group" aria-label="Bot difficulty"></div>
-        <div class="wallet">
-          <span class="wallet__label">Chips</span>
-          <span class="wallet__value" id="wallet-value">5,000</span>
+        <div class="pg-record" title="Hands won and lost against the Pigeon">
+          <span>Hands</span>
+          <b id="record">0–0</b>
         </div>
         <button class="icon-btn" id="new-game" type="button" title="New game" aria-label="New game">
           ↻
@@ -56,7 +56,9 @@
             <div class="pg-piles__slot">
               <button class="pile-btn" id="draw-btn" type="button" aria-label="Draw pile">
                 <div class="pc pc--lg" aria-hidden="true">
-                  <div class="pc__side pc__back"><span class="pc__back-mark"></span></div>
+                  <div class="pc__inner">
+                    <div class="pc__side pc__back"></div>
+                  </div>
                 </div>
                 <span class="pg-count" id="draw-count">0</span>
               </button>
@@ -109,14 +111,14 @@
         <div class="panel">
           <h2>How it works</h2>
           <div class="rules-list">
-            <div><em>Goal</em><span>Lowest point total in your crime scene wins.</span></div>
-            <div><em>Deal</em><span>Four cards in a 2×2. Look at any two, once.</span></div>
-            <div><em>Turn</em><span>Draw, then drag it onto one of your cards to swap, or onto the play pile to ditch it.</span></div>
-            <div><em>Witness</em><span>A number hits the pile — slap the same number from any scene.</span></div>
-            <div><em>Powers</em><span>Face cards peek, eliminate, plant or swap when played.</span></div>
-            <div><em>Peeking</em><span>Only your two opening looks and the Peek / Vendetta powers reveal cards.</span></div>
-            <div><em>Knock</em><span>Stop drawing. One last turn each, then reveal.</span></div>
-            <div><em>Deck</em><span>A–10 are witnesses, J/Q/K are powers, jokers are Meatball and Rat.</span></div>
+            <div><em>Goal</em><span>Lowest total in your crime scene <b>escapes the law</b>.</span></div>
+            <div><em>Deal</em><span>Four cards, face down. Look at any two, once.</span></div>
+            <div><em>Turn</em><span>Draw, then swap it into your scene — the card it replaces is played — or ditch it onto the pile. Drag the card or use the buttons.</span></div>
+            <div><em>Witness</em><span>A number hits the pile — slap the same number from any scene. Guessed wrong? That card goes back and you take a penalty from the deck.</span></div>
+            <div><em>Powers</em><span>Kingpin <b>1</b> · eliminate or plant. Stool Pigeon <b>7</b> · peek. Vendetta <b>4</b> · peek + swap. Bamboozle <b>5</b> · swap any two.</span></div>
+            <div><em>Specials</em><span>Meatball is worth <b>0</b> and can be slapped as a witness. Rat is worth the top of the deck; only Kingpin or a swap moves it.</span></div>
+            <div><em>Peeks</em><span>Only your two opening looks and the Stool Pigeon / Vendetta powers flip a card face up.</span></div>
+            <div><em>Knock</em><span>Stop drawing. Everyone gets one last turn, then reveal: lowest total wins, fewest cards breaks ties.</span></div>
           </div>
         </div>
       </aside>

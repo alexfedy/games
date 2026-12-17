@@ -9,31 +9,38 @@
   "use strict";
 
   /* ------------------------------------------------------------------ *
-   * Stool Pigeon on a standard deck.
+   * Stool Pigeon — the Pigeon Mafia card game, recreated for the table.
    *
-   *   Witness 1-10   -> A,2..10 in all four suits (A counts as 1)
-   *   Kingpin    (1) -> J spade / heart / diamond
-   *   Stool Pig. (1) -> Q spade / heart / diamond
-   *   Vendetta   (3) -> K spade / heart / diamond
-   *   Bamboozle  (5) -> J,Q,K of clubs
-   *   Meatball   (0) -> joker #1
-   *   Rat        (?) -> joker #2   (worth the top of the draw pile)
+   *   Witness 2-10    -> 4 copies of each number (36)
+   *   Kingpin    (1)  -> 4 copies
+   *   Stool Pig. (7)  -> 4 copies
+   *   Vendetta   (4)  -> 4 copies
+   *   Bamboozle  (5)  -> 4 copies
+   *   Meatball   (0)  -> joker #1
+   *   Rat        (?)  -> joker #2   (worth the top of the draw pile)
    *
-   * 40 + 3 + 3 + 3 + 3 + 1 + 1 = 54 cards.
+   * 36 + 16 + 2 = 54 cards. The cards carry no suits; the engine keeps
+   * a suit/rank pair only as an internal unique id.
    * ------------------------------------------------------------------ */
 
   var KINDS = {
     witness: { label: "Witness", points: null },
     kingpin: { label: "Kingpin", points: 1 },
-    pigeon: { label: "Stool Pigeon", points: 1 },
-    vendetta: { label: "Vendetta", points: 3 },
+    pigeon: { label: "Stool Pigeon", points: 7 },
+    vendetta: { label: "Vendetta", points: 4 },
     bamboozle: { label: "Bamboozle", points: 5 },
     meatball: { label: "Meatball", points: 0 },
     rat: { label: "Rat", points: null },
   };
 
   var SUITS = ["c", "d", "h", "s"];
-  var SUIT_GLYPH = { c: "\u2663", d: "\u2666", h: "\u2665", s: "\u2660" };
+
+  var SPECIALS = [
+    { kind: "kingpin", r: 11, pts: 1 },
+    { kind: "pigeon", r: 12, pts: 7 },
+    { kind: "vendetta", r: 13, pts: 4 },
+    { kind: "bamboozle", r: 14, pts: 5 },
+  ];
 
   function cid(card) {
     if (!card) return "";
@@ -47,10 +54,9 @@
 
   function buildDeck() {
     var deck = [];
-    var suits = SUITS;
-    for (var s = 0; s < suits.length; s++) {
-      var suit = suits[s];
-      var witnessRanks = [14, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+    var witnessRanks = [2, 3, 4, 5, 6, 7, 8, 9, 10];
+    for (var s = 0; s < SUITS.length; s++) {
+      var suit = SUITS[s];
       for (var i = 0; i < witnessRanks.length; i++) {
         var r = witnessRanks[i];
         deck.push({
@@ -61,14 +67,9 @@
           pts: witnessValue(r),
         });
       }
-      if (suit === "c") {
-        deck.push({ r: 11, s: "c", kind: "bamboozle", pts: 5 });
-        deck.push({ r: 12, s: "c", kind: "bamboozle", pts: 5 });
-        deck.push({ r: 13, s: "c", kind: "bamboozle", pts: 5 });
-      } else {
-        deck.push({ r: 11, s: suit, kind: "kingpin", pts: 1 });
-        deck.push({ r: 12, s: suit, kind: "pigeon", pts: 1 });
-        deck.push({ r: 13, s: suit, kind: "vendetta", pts: 3 });
+      for (var k = 0; k < SPECIALS.length; k++) {
+        var sp = SPECIALS[k];
+        deck.push({ r: sp.r, s: suit, kind: sp.kind, pts: sp.pts });
       }
     }
     deck.push({ joker: 1, r: 15, s: "j", kind: "meatball", pts: 0 });
@@ -109,7 +110,7 @@
 
   function publicName(card) {
     if (!card) return "card";
-    if (card.kind === "witness") return card.wv + (SUIT_GLYPH[card.s] || "");
+    if (card.kind === "witness") return "Witness " + card.wv;
     if (card.kind === "meatball") return "Meatball";
     if (card.kind === "rat") return "Rat";
     return KINDS[card.kind].label;

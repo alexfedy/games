@@ -1,14 +1,14 @@
 # Games
 
 Three practice tables against a bot: heads-up no-limit hold'em, six-deck
-blackjack, and Stool Pigeon dealt from an ordinary deck. No build step, no
+blackjack, and Stool Pigeon dealt from a standard deck plus two jokers. No build step, no
 dependencies, no network calls — opening `index.html` directly works.
 
 ```
 index.html          hub: wallet, lifetime stats, all three tables
 poker.html          10/20 heads-up NLHE with live equity
 blackjack.html      six-deck blackjack with shoe-aware odds
-pigeon.html         Stool Pigeon memory game, standard-deck edition
+pigeon.html         Stool Pigeon — paper, navy ink and one coral accent
 assets/css/         tokens, base, hub, poker, blackjack, pigeon
 assets/js/core/     cards, rng, money, storage, difficulty, dom, card-ui, ui
 assets/js/poker/    evaluator, engine, equity, bot, ui
@@ -36,12 +36,12 @@ Your stack is returned to the wallet when you leave the table.
 `Space` deal the next hand.
 
 **Stool Pigeon** — four cards go face down in front of you and the Pigeon, laid
-out 2×2. You choose which two of yours to flip and memorise before the table goes
-dark. Draw, then drag the card onto one of your cards to swap it in (the replaced
-card is played), or drag it onto the play pile to ditch it. When a witness hits
-the pile you have about a second and a half to slap the same number from either
-crime scene. Click a card to act; the bar under the table always says what is
-legal.
+out 2×2. You choose which two of yours to flip and memorise before every card
+goes back face down. Draw, then drag the card onto one of your cards to swap it
+in (the replaced card is played), or drag it onto the play pile to ditch it.
+When a witness hits the pile you have about a second and a half to slap the same
+number from either crime scene. Click a card to act; the bar under the table
+always says what is legal.
 
 The wallet is shared. If a table goes broke, options offer a bankroll reset
 without wiping lifetime stats. Stool Pigeon costs nothing to play — it keeps its
@@ -61,21 +61,21 @@ Naturals pay `bet + floor(bet * 1.5)`.
 
 ### Stool Pigeon on a standard deck
 
-The retail game ships 54 cards. A standard deck plus two jokers is 54, so the
-mapping is exact:
+The retail game ships 54 cards in the same proportions as a standard deck plus
+two jokers, so the mapping is exact — and the printed point values match:
 
-| Stool Pigeon | Standard deck | Points |
-| --- | --- | --- |
-| Witness 1–10 (four copies each) | A, 2–10 in all four suits (ace counts as 1) | face value |
-| Kingpin | J♠ J♥ J♦ | 1 |
-| Stool Pigeon | Q♠ Q♥ Q♦ | 1 |
-| Vendetta | K♠ K♥ K♦ | 3 |
-| Bamboozle | J♣ Q♣ K♣ | 5 |
-| Meatball | one joker | 0 |
-| Rat | the other joker | top of the draw pile |
+| Stool Pigeon | Standard deck | Copies | Points |
+| --- | --- | --- | --- |
+| Witness 2–10 | 2–10 in all four suits | 4 each (36) | face value |
+| Kingpin | J♠ J♥ J♦ J♣ | 4 | 1 |
+| Stool Pigeon | Q♠ Q♥ Q♦ Q♣ | 4 | 7 |
+| Vendetta | K♠ K♥ K♦ K♣ | 4 | 4 |
+| Bamboozle | A♠ A♥ A♦ A♣ | 4 | 5 |
+| Meatball | one joker | 1 | 0 |
+| Rat | the other joker | 1 | top of the draw pile |
 
-Numbers are witnesses, face cards are pigeon powers, all three club face cards
-are Bamboozle, and the jokers are Meatball and Rat.
+Only numbers are witnesses. Cards are played without suits; the rank and suit
+pair is kept solely as an internal unique id.
 
 - **Kingpin** — eliminate one of your own cards, or plant the top draw card in
   the other player's scene.
@@ -169,7 +169,7 @@ The suites cover:
   table, dealer distribution normalisation, stand and bust odds
 - blackjack payouts, doubles, splits, split aces, reshuffling, and bankroll
   conservation under 20,000 hands of basic strategy
-- Stool Pigeon deck composition (54 cards, 40 witnesses, 3/3/3/3 powers),
+- Stool Pigeon deck composition (54 cards, 36 witnesses 2–10, 4/4/4/4 powers),
   dealing and the choose-two opening peek, draw-swap-resolution, ditching, the
   stacking race and wrong-card penalties, the give-back rule, the rat bounce,
   every pigeon effect, scoring including the rat's draw-pile value, knock and

@@ -29,22 +29,23 @@ test("deck has 54 cards in the right proportions", () => {
   const deck = Engine.buildDeck();
   assert.equal(deck.length, 54);
   const count = (k) => deck.filter((c) => c.kind === k).length;
-  assert.equal(count("witness"), 40);
-  assert.equal(count("kingpin"), 3);
-  assert.equal(count("pigeon"), 3);
-  assert.equal(count("vendetta"), 3);
-  assert.equal(count("bamboozle"), 3);
+  assert.equal(count("witness"), 36);
+  assert.equal(count("kingpin"), 4);
+  assert.equal(count("pigeon"), 4);
+  assert.equal(count("vendetta"), 4);
+  assert.equal(count("bamboozle"), 4);
   assert.equal(count("meatball"), 1);
   assert.equal(count("rat"), 1);
 });
 
-test("ace is witness 1 and ten is witness 10", () => {
+test("witnesses run 2 to 10, four of each", () => {
   const deck = Engine.buildDeck();
-  const ace = deck.find((c) => c.kind === "witness" && c.r === 14);
-  const ten = deck.find((c) => c.kind === "witness" && c.r === 10);
-  assert.equal(ace.wv, 1);
-  assert.equal(ten.wv, 10);
-  assert.equal(deck.filter((c) => c.kind === "witness" && c.wv === 1).length, 4);
+  const witnesses = deck.filter((c) => c.kind === "witness");
+  assert.equal(witnesses.length, 36);
+  assert.equal(new Set(witnesses.map((c) => c.wv)).size, 9);
+  assert.equal(witnesses.filter((c) => c.wv === 2).length, 4);
+  assert.equal(witnesses.filter((c) => c.wv === 10).length, 4);
+  assert.equal(witnesses.filter((c) => c.wv === 1).length, 0);
 });
 
 test("deal gives four cards; only the bot pre-peeks its bottom two", () => {

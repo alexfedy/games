@@ -31,9 +31,10 @@
   var settled = false;
   var drawFlight = null;
   var shownEntries = new WeakSet();
+  var botNote = "";
 
   var el = {
-    wallet: document.getElementById("wallet-value"),
+    record: document.getElementById("record"),
     difficulty: document.getElementById("difficulty"),
     botSeat: document.getElementById("bot-seat"),
     youSeat: document.getElementById("you-seat"),
@@ -77,23 +78,69 @@
     }, 2400);
   }
 
-  var SUIT_GLYPH = { c: "\u2663", d: "\u2666", h: "\u2665", s: "\u2660", j: "\u2726" };
-
-  function rankChar(r) {
-    if (r === 14) return "A";
-    if (r === 11) return "J";
-    if (r === 12) return "Q";
-    if (r === 13) return "K";
-    return String(r);
-  }
-
   function cardLabel(card) {
     if (!card) return "?";
-    if (card.kind === "witness") return card.wv + (SUIT_GLYPH[card.s] || "");
+    if (card.kind === "witness") return "Witness " + card.wv;
     if (card.kind === "meatball") return "Meatball";
     if (card.kind === "rat") return "Rat";
     return E.KINDS[card.kind].label;
   }
+
+  var SVG_NS = "http://www.w3.org/2000/svg";
+
+  function svgEl(tag, attrs) {
+    var n = document.createElementNS(SVG_NS, tag);
+    for (var k in attrs) n.setAttribute(k, attrs[k]);
+    return n;
+  }
+
+  function iconSvg(name) {
+    var svg = svgEl("svg", {
+      viewBox: "0 0 48 48",
+      fill: "none",
+      stroke: "currentColor",
+      "stroke-width": "2.6",
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round",
+      "aria-hidden": "true",
+    });
+    var add = function (tag, attrs) {
+      svg.appendChild(svgEl(tag, attrs));
+    };
+
+    if (name === "peek") {
+      add("circle", { cx: "20", cy: "20", r: "10" });
+      add("path", { d: "m27.5 27.5 11 11" });
+      add("path", { d: "M15.5 20c1.6-3 3.2-4.2 4.5-4.5" });
+    } else if (name === "swap") {
+      add("path", { d: "M9 17h28l-6-6" });
+      add("path", { d: "M39 31H11l6 6" });
+    } else if (name === "peekSwap") {
+      add("circle", { cx: "16", cy: "17", r: "7.5" });
+      add("path", { d: "m21.4 22.4 6 6" });
+      add("path", { d: "M28 31h12l-4-4" });
+      add("path", { d: "M40 39H28l4 4" });
+    } else if (name === "eliminate") {
+      add("circle", { cx: "24", cy: "24", r: "10" });
+      add("path", { d: "M24 8v6.5M24 33.5V40M8 24h6.5M33.5 24H40" });
+      add("circle", { cx: "24", cy: "24", r: "2", fill: "currentColor", stroke: "none" });
+    }
+    return svg;
+  }
+
+  var ICON_FOR = {
+    kingpin: "eliminate",
+    pigeon: "peek",
+    bamboozle: "swap",
+    vendetta: "peekSwap",
+  };
+
+  var ACTION_FOR = {
+    kingpin: "ELIMINATE",
+    pigeon: "PEEK",
+    bamboozle: "SWAP",
+    vendetta: "PEEK + SWAP",
+  };
 
   function pointsOf(card) {
     if (!card) return 0;
@@ -156,17 +203,14 @@
   function cardEl(card, opts) {
     opts = opts || {};
     var faceDown = opts.faceDown === true;
-    var name = card.kind === "witness" || card.kind === "meatball" || card.kind === "rat"
-      ? ""
-      : E.cardName(card);
+    var isPower = card.kind !== "witness" && card.kind !== "meatball" && card.kind !== "rat";
+    var action = isPower ? ACTION_FOR[card.kind] || tagOf(card).toUpperCase() : "";
+    var vertical = (card.kind === "witness" ? "Witness" : E.cardName(card)).toUpperCase();
 
     var cls = "pc";
     if (opts.size) cls += " pc--" + opts.size;
-    if (card.kind !== "witness" && card.kind !== "meatball" && card.kind !== "rat") {
-      cls += " pc--power";
-    }
-    if (card.kind === "witness" && (card.s === "d" || card.s === "h")) cls += " pc--red";
-    if (name && name.length > 8) cls += " pc--long";
+    if (isPower) cls += " pc--power";
+    if (action.length > 5) cls += " pc--long";
     if (opts.clickable) cls += " is-clickable";
     if (opts.selected) cls += " is-selected";
     if (opts.target) cls += " is-target";
@@ -175,7 +219,9 @@
 
     var node = h("div", {
       class: cls,
-      "aria-label": cardLabel(card) + (card.kind === "rat" ? "" : ", " + pointsOf(card) + " points"),
+      "aria-label":
+        cardLabel(card) +
+        (card.kind === "rat" ? ", worth the top of the deck" : ", " + pointsOf(card) + " points"),
     });
     if (opts.owner != null) node.dataset.owner = String(opts.owner);
     if (opts.index != null) node.dataset.index = String(opts.index);
@@ -185,18 +231,12 @@
     var inner = h("div", { class: "pc__inner" });
 
     var back = h("div", { class: "pc__side pc__back" });
-    back.appendChild(h("span", { class: "pc__back-mark" }));
     if (opts.slot != null) back.appendChild(h("span", { class: "pc__slot", text: String(opts.slot) }));
     if (opts.known) back.appendChild(h("span", { class: "pc__known" }));
 
     var front = h("div", { class: "pc__side pc__front" });
-    front.appendChild(h("span", { class: "pc__pt", text: String(pointsOf(card)) }));
-
-    var corner;
-    if (card.kind === "witness") corner = SUIT_GLYPH[card.s] || "";
-    else if (card.kind === "meatball" || card.kind === "rat") corner = "JOKER";
-    else corner = rankChar(card.r) + (SUIT_GLYPH[card.s] || "");
-    front.appendChild(h("span", { class: "pc__suit", text: corner }));
+    if (isPower) front.appendChild(h("span", { class: "pc__pt", text: String(pointsOf(card)) }));
+    front.appendChild(h("span", { class: "pc__name", text: vertical }));
 
     var face = h("div", { class: "pc__face" });
     if (card.kind === "witness") {
@@ -204,12 +244,20 @@
     } else if (card.kind === "meatball") {
       face.appendChild(h("span", { class: "pc__rank", text: "0" }));
     } else if (card.kind === "rat") {
-      face.appendChild(h("span", { class: "pc__rank", text: "?" }));
+      face.appendChild(
+        h("span", {
+          class: "pc__rank",
+          text: opts.ratValue != null ? String(opts.ratValue) : "?",
+        })
+      );
     } else {
-      face.appendChild(h("span", { class: "pc__word", text: name }));
+      face.appendChild(h("span", { class: "pc__word", text: action }));
+      var glyph = h("span", { class: "pc__icon" });
+      glyph.appendChild(iconSvg(ICON_FOR[card.kind] || "peek"));
+      face.appendChild(glyph);
     }
     front.appendChild(face);
-    front.appendChild(h("span", { class: "pc__tag", text: tagOf(card) }));
+    front.appendChild(h("span", { class: "pc__stripes" }));
 
     inner.appendChild(back);
     inner.appendChild(front);
@@ -284,6 +332,7 @@
         owner: owner,
         index: index,
         zone: "scene",
+        ratValue: revealAll && entry.card.kind === "rat" ? E.scoreOfCard(entry.card, game) : null,
         deal: dealing,
         dealDelay: owner * 45 + index * 35,
         onClick: function () {
@@ -430,14 +479,53 @@
     });
   }
 
+  var HUMAN_VERB = [
+    [/^Drew /, "draw "],
+    [/^Swaps /, "swap "],
+    [/^Plays /, "play "],
+    [/^Ditches /, "ditch "],
+    [/^Matched /, "match "],
+    [/^Slapped /, "slap "],
+    [/^Hands /, "hand "],
+    [/^KNOCKS\b/, "knock"],
+  ];
+  var BOT_VERB = [
+    [/^Drew /, "draws "],
+    [/^Swaps /, "swaps "],
+    [/^Plays /, "plays "],
+    [/^Ditches /, "ditches "],
+    [/^Matched /, "matches "],
+    [/^Slapped /, "slaps "],
+    [/^Hands /, "hands "],
+    [/^KNOCKS\b/, "knocks"],
+  ];
+
+  function logText(who, text) {
+    var t = text;
+    var changed = false;
+    var rules = who === 0 ? HUMAN_VERB : who === 1 ? BOT_VERB : [];
+    rules.forEach(function (r) {
+      var next = t.replace(r[0], r[1]);
+      if (next !== t) {
+        t = next;
+        changed = true;
+      }
+    });
+    if (who === 1) t = t.replace(/\byou keep the new card\b/, "it keeps the new card");
+    if (changed) t = t.charAt(0).toLowerCase() + t.slice(1);
+    return t;
+  }
+
   function paintLog() {
     el.log.innerHTML = "";
     game.log
-      .slice(-14)
+      .slice(-7)
       .reverse()
       .forEach(function (row) {
         var who = row.who === 0 ? "You" : row.who === 1 ? "Pigeon" : "\u2014";
-        el.log.appendChild(h("div", null, h("b", { text: who }), h("span", { text: row.text })));
+        el.log.appendChild(
+          h("div", null, h("b", { text: who }), h("span", { text: logText(row.who, row.text) }))
+        );
       });
   }
 
@@ -465,15 +553,22 @@
     }
 
     if (game.turn === 1 && game.phase !== "race") {
-      var doing =
-        game.phase === "effect"
-          ? "playing a power"
-          : game.phase === "swap"
-          ? "choosing what to play"
-          : "thinking";
-      hint.innerHTML =
-        "Pigeon is " + doing + "\u2026" +
-        (game.knockedBy != null ? " <strong>final turn</strong>" : "");
+      var dots = h("span", { class: "pg-thinking", "aria-hidden": "true" });
+      dots.appendChild(h("i", {}));
+      dots.appendChild(h("i", {}));
+      dots.appendChild(h("i", {}));
+      var line = h("span", { text: botNote || "Thinking" });
+      line.appendChild(dots);
+      el.actions.appendChild(
+        h(
+          "div",
+          { class: "pg-turnline" },
+          h("em", {
+            text: game.knockedBy != null ? "Pigeon \u00b7 final turn" : "Pigeon's turn",
+          }),
+          line
+        )
+      );
       return;
     }
 
@@ -643,7 +738,9 @@
         : game.phase === "draw"
         ? " \u00b7 your move"
         : game.phase === "swap"
-        ? " \u00b7 in hand"
+        ? pickMode
+          ? " \u00b7 picking a card"
+          : " \u00b7 draw in hand"
         : " \u00b7 your turn";
     el.youSub.textContent =
       game.phase === "over"
@@ -653,7 +750,8 @@
           (game.players[0].scene.length === 1 ? "" : "s") +
           youState;
 
-    el.wallet.textContent = G.Money.format(G.Storage.total(save));
+    var st = save.pigeon || {};
+    el.record.textContent = (st.wins || 0) + "\u2013" + (st.losses || 0);
   }
 
   /* ------------------------------- animation ------------------------------- */
@@ -680,26 +778,60 @@
     var dx = to.left - from.left;
     var dy = to.top - from.top;
     var scale = to.width / from.width;
-    var anim = ghost.animate(
-      [
-        { transform: "translate3d(0, 0, 0) scale(1) rotate(0deg)" },
-        {
-          transform:
-            "translate3d(" +
-            dx * 0.55 +
-            "px," +
-            (dy * 0.55 - 18) +
-            "px,0) scale(" +
-            (1 + scale) / 2 +
-            ") rotate(2.5deg)",
-          offset: 0.6,
-        },
-        {
-          transform: "translate3d(" + dx + "px," + dy + "px,0) scale(" + scale + ") rotate(0deg)",
-        },
-      ],
-      { duration: 400, easing: "cubic-bezier(.2,.75,.3,1)" }
-    );
+    var mid = (1 + scale) / 2;
+
+    // A throw tumbles end over end onto the play pile; a swap arcs neatly.
+    var frames = opts.throw
+      ? [
+          { transform: "translate3d(0,0,0) scale(1) rotate(0deg)" },
+          {
+            transform:
+              "translate3d(" +
+              dx * 0.5 +
+              "px," +
+              (dy * 0.5 - 34) +
+              "px,0) scale(" +
+              (mid + 0.08) +
+              ") rotate(-16deg)",
+            offset: 0.5,
+          },
+          {
+            transform:
+              "translate3d(" +
+              dx * 0.94 +
+              "px," +
+              (dy * 0.94 - 8) +
+              "px,0) scale(" +
+              (scale * 1.04) +
+              ") rotate(12deg)",
+            offset: 0.86,
+          },
+          {
+            transform: "translate3d(" + dx + "px," + dy + "px,0) scale(" + scale + ") rotate(5deg)",
+          },
+        ]
+      : [
+          { transform: "translate3d(0, 0, 0) scale(1) rotate(0deg)" },
+          {
+            transform:
+              "translate3d(" +
+              dx * 0.55 +
+              "px," +
+              (dy * 0.55 - 18) +
+              "px,0) scale(" +
+              mid +
+              ") rotate(2.5deg)",
+            offset: 0.6,
+          },
+          {
+            transform: "translate3d(" + dx + "px," + dy + "px,0) scale(" + scale + ") rotate(0deg)",
+          },
+        ];
+
+    var anim = ghost.animate(frames, {
+      duration: opts.throw ? 460 : 400,
+      easing: "cubic-bezier(.2,.75,.3,1)",
+    });
     anim.onfinish = function () {
       ghost.remove();
     };
@@ -849,6 +981,7 @@
     reveal = { owner: owner, index: index };
     busy = true;
     render();
+    flashScene(owner, index);
     toast(message);
     raceTimer = setTimeout(function () {
       raceTimer = null;
@@ -950,7 +1083,7 @@
       flyCard(slotCard, slotRect, sceneRect(0, game.players[0].scene.length - 1), { faceUp: true });
       toast("The Rat runs home \u2014 you keep " + cardLabel(drawnCard) + ".");
     } else {
-      flyCard(slotCard, slotRect, playTopRect(), { faceUp: true });
+      flyCard(slotCard, slotRect, playTopRect(), { faceUp: true, throw: true });
     }
     handleOutcome(res);
   }
@@ -970,7 +1103,7 @@
     if (res.event === "rat") {
       flyCard(card, sourceRect, sceneRect(0, game.players[0].scene.length - 1), { faceUp: false });
     } else {
-      flyCard(card, sourceRect, playTopRect(), { faceUp: true });
+      flyCard(card, sourceRect, playTopRect(), { faceUp: true, throw: true });
     }
     handleOutcome(res);
   }
@@ -1055,7 +1188,7 @@
           top: goneRect.top - 170,
           width: goneRect.width,
           height: goneRect.height,
-        }, { faceUp: false });
+        }, { faceUp: true, throw: true });
       }
       toast("Eliminated" + (goneCard ? " " + cardLabel(goneCard) : "") + ".");
       scheduleAdvance(720);
@@ -1137,6 +1270,7 @@
   function openRace() {
     if (!game || game.phase !== "race" || !game.race) return;
     busy = false;
+    botNote = "";
     pickMode = false;
     selection = null;
     kingpinMode = null;
@@ -1190,7 +1324,7 @@
     }
 
     render();
-    flyCard(card, fromRect, playTopRect(), { faceUp: true });
+    flyCard(card, fromRect, playTopRect(), { faceUp: true, throw: true });
 
     if (res.give) {
       toast("Matched! Hand one of yours to the Pigeon.");
@@ -1227,7 +1361,7 @@
     }
 
     render();
-    flyCard(card, fromRect, playTopRect(), { faceUp: true });
+    flyCard(card, fromRect, playTopRect(), { faceUp: true, throw: true });
 
     if (res.give) {
       var scene = game.players[1].scene;
@@ -1272,6 +1406,7 @@
       return;
     }
     busy = false;
+    botNote = "";
     render();
     maybeBot();
   }
@@ -1280,10 +1415,12 @@
     if (!game || game.phase === "over") return;
     if (game.turn !== 1 || game.phase !== "draw") return;
     busy = true;
+    botNote = "Deciding whether to draw or knock";
+    render();
     botTimer = setTimeout(function () {
       botTimer = null;
       botTurn();
-    }, 560);
+    }, 980);
   }
 
   function botTurn() {
@@ -1295,6 +1432,7 @@
     var res = E.draw(game, from);
 
     if (!res.ok) {
+      botNote = "Nothing to draw \u2014 knocking";
       E.knock(game);
       busy = false;
       render();
@@ -1302,25 +1440,33 @@
       return;
     }
 
+    botNote = from === "play" ? "Takes the top of the play pile" : "Draws a card";
     drawFlight = { card: res.card, from: sourceRect };
     render();
     animateDrawFlight();
     botTimer = setTimeout(function () {
       botTimer = null;
-      botDecide();
-    }, 560);
+      botNote = "Deciding what to do with it";
+      render();
+      botTimer = setTimeout(function () {
+        botTimer = null;
+        botDecide();
+      }, 680);
+    }, 1000);
   }
 
   function botDecide() {
     if (!game || game.turn !== 1 || game.phase !== "swap") return;
 
     if (E.botDitchWanted(game, tier)) {
+      botNote = "Ditching it straight to the pile";
       botDitch();
       return;
     }
 
     var index = E.botSwapChoice(game, tier);
     if (!game.players[1].scene[index] || !game.drawn) {
+      botNote = "Nothing worth swapping \u2014 knocking";
       E.knock(game);
       busy = false;
       render();
@@ -1328,6 +1474,7 @@
       return;
     }
 
+    botNote = "Swapping it into its scene";
     var slotRect = sceneRect(1, index);
     var slotCard = game.players[1].scene[index].card;
     var drawnCard = game.drawn;
@@ -1342,13 +1489,14 @@
         faceUp: false,
       });
     } else {
-      flyCard(slotCard, slotRect, playTopRect(), { faceUp: true });
+      flyCard(slotCard, slotRect, playTopRect(), { faceUp: true, throw: true });
     }
     botAfterAction(res);
   }
 
   function botDitch() {
     if (!game || game.turn !== 1 || game.phase !== "swap") return;
+    botNote = "Ditching it straight to the pile";
     var card = game.drawn;
     var sourceRect = drawnRect();
     var res = E.discard(game);
@@ -1361,7 +1509,7 @@
     if (res.event === "rat") {
       flyCard(card, sourceRect, sceneRect(1, game.players[1].scene.length - 1), { faceUp: false });
     } else {
-      flyCard(card, sourceRect, playTopRect(), { faceUp: true });
+      flyCard(card, sourceRect, playTopRect(), { faceUp: true, throw: true });
     }
 
     botAfterAction(res);
@@ -1370,34 +1518,43 @@
   function botAfterAction(res) {
     if (!res || !res.ok) {
       busy = false;
+      botNote = "";
       render();
-      scheduleAdvance(700);
+      scheduleAdvance(950);
       return;
     }
     if (res.event === "race") {
       if (game.race) {
+        botNote = "";
         openRace();
       } else {
         busy = false;
+        botNote = "";
         render();
-        scheduleAdvance(620);
+        scheduleAdvance(950);
       }
       return;
     }
     if (res.event === "effect") {
+      botNote = "Played " + cardLabel(res.card) + " \u2014 using its power";
       render();
       botTimer = setTimeout(function () {
         botTimer = null;
         botEffect();
-      }, 480);
+      }, 980);
       return;
     }
     if (res.event === "rat") {
-      toast("The Pigeon's Rat runs home.");
+      botNote = "The Rat scurries home to its scene";
+      toast("The Rat runs home \u2014 the Pigeon keeps what it drew.");
+      render();
+      scheduleAdvance(1100);
+      return;
     }
     busy = false;
+    botNote = "Ending its turn";
     render();
-    scheduleAdvance(720);
+    scheduleAdvance(950);
   }
 
   function botEffect() {
@@ -1405,6 +1562,17 @@
     var eff = game.effect;
     var humanScene = game.players[0].scene;
     var pick = humanScene.length ? rng.int(humanScene.length) : -1;
+
+    botNote =
+      eff.kind === "kingpin"
+        ? "Kingpin \u2014 eliminating a card or planting one on you"
+        : eff.kind === "peek"
+        ? "Stool Pigeon \u2014 peeking at one of your cards"
+        : eff.kind === "swap"
+        ? "Bamboozle \u2014 swapping two cards on the table"
+        : eff.kind === "vendetta"
+        ? "Vendetta \u2014 peeking at one of yours, then swapping two"
+        : "Using a power";
 
     if (eff.kind === "kingpin") {
       var ch = E.botKingpinChoice(game, tier);
@@ -1470,8 +1638,9 @@
     }
 
     busy = false;
+    botNote = "Ending its turn";
     render();
-    scheduleAdvance(760);
+    scheduleAdvance(1050);
   }
 
   /* -------------------------------- results -------------------------------- */
@@ -1566,7 +1735,7 @@
     card.appendChild(
       h("p", {
         text:
-          "Four cards, face down, in a 2\u00d72. Flip any two to memorise them. After that the table goes dark and everything is memory.",
+          "Four cards, face down, in a 2\u00d72. Flip any two to memorise them. After that every card goes back face down \u2014 the rest is memory.",
       })
     );
 
@@ -1650,6 +1819,7 @@
     kingpinMode = null;
     reveal = null;
     busy = false;
+    botNote = "";
     pickMode = false;
     settled = false;
     drawFlight = null;

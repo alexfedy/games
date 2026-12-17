@@ -57,8 +57,7 @@
 
   var pgFan = document.getElementById("pg-fan");
   if (pgFan) {
-    renderFan("pg-fan", [G.Cards.parse("As"), G.Cards.parse("Kd")]);
-    pgFan.appendChild(G.CardUI.card(null, { back: true }));
+    for (var pi = 0; pi < 3; pi++) pgFan.appendChild(G.CardUI.card(null, { back: true }));
   }
 
   paint();
