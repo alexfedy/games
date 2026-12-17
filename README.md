@@ -37,11 +37,11 @@ Your stack is returned to the wallet when you leave the table.
 
 **Stool Pigeon** — four cards go face down in front of you and the Pigeon, laid
 out 2×2. You choose which two of yours to flip and memorise before every card
-goes back face down. Draw, then drag the card onto one of your cards to swap it
-in (the replaced card is played), or drag it onto the play pile to ditch it.
-When a witness hits the pile you have about a second and a half to slap the same
-number from either crime scene. Click a card to act; the bar under the table
-always says what is legal.
+goes back face down. Draw, then swap the card into your scene (the replaced card
+is played) or play the drawn card straight to the pile. A power card you just
+drew can be used for its action instead of kept. When a witness hits the pile you
+have about a second and a half to slap the same number from either crime scene.
+Click a card to act; the bar under the table always says what is legal.
 
 The wallet is shared. If a table goes broke, options offer a bankroll reset
 without wiping lifetime stats. Stool Pigeon costs nothing to play — it keeps its
@@ -82,11 +82,15 @@ pair is kept solely as an internal unique id.
 - **Stool Pigeon** — look at any face-down card.
 - **Bamboozle** — swap any two face-down cards, yours or theirs.
 - **Vendetta** — look at a card, then swap any two.
-- **Rat** — never leaves by being played. Whether it is swapped out or ditched, it
-  bounces back into the owner's scene, where that owner now knows it. It only
-  escapes through a swap or an elimination.
+- **Rat** — drawing it and playing it sends it straight into your scene. Swapping
+  a Rat out of a scene makes it bounce back, and its owner keeps the drawn card.
+  Only a swap or an elimination moves it.
 - **Meatball** — a witness worth zero. Only one exists, so it can never be
   matched.
+
+A power card can only be used for its action when it is drawn from the deck. Once
+a power has entered a scene, swapping it out puts it on the pile as a dead value
+card — no action.
 
 A played witness stays on the pile until someone matches it or another card is
 played on top. Matching from the other player's scene costs you one of your own
@@ -94,10 +98,10 @@ cards. A wrong slap returns the card and adds a penalty card from the draw pile.
 You may not take a face-up pigeon card off the play pile with your draw, and you
 may not slap a witness onto a pigeon card that happens to share its point value.
 
-Ditched cards are played, so they behave like any other card on the pile: a
-ditched witness can start a race, and a ditched power resolves its effect. The
-only looks you get are the two opening looks and the Stool Pigeon and Vendetta
-powers — nothing else reveals your own cards.
+A ditched witness can start a race; a drawn power played straight to the pile
+resolves its action. Powers swapped out of a scene are dead. The only looks you
+get are the two opening looks and the Stool Pigeon and Vendetta powers — nothing
+else reveals your own cards.
 
 Knocking ends your turn and gives the other player one last turn, then both
 scenes are revealed. Lowest total wins; ties go to fewest cards, then the lowest

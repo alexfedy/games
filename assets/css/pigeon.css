@@ -37,6 +37,7 @@
 /* ------------------------------- chrome ------------------------------- */
 
 .pg-page .topbar {
+  height: 56px;
   border-bottom: 1px solid var(--pg-line);
   background: rgba(245, 240, 228, 0.84);
   backdrop-filter: blur(18px) saturate(140%);
@@ -123,19 +124,22 @@
 
 .pg {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 318px;
-  gap: 20px;
+  --pg-side: clamp(208px, 16.4vw, 272px);
+  grid-template-columns: var(--pg-side) minmax(0, 1fr) var(--pg-side);
+  grid-template-areas: "left main right";
+  gap: 18px;
   width: 100%;
-  max-width: 1240px;
+  max-width: 1720px;
   margin: 0 auto;
-  padding: 16px 20px 24px;
+  padding: 10px 16px 10px;
   align-items: start;
 }
 
 .pg-main {
+  grid-area: main;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
   min-width: 0;
 }
 
@@ -145,8 +149,8 @@
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 12px 16px 14px;
+  gap: 6px;
+  padding: 12px 20px 12px;
   border: 1px solid var(--pg-line);
   border-radius: 24px;
   background: var(--pg-card);
@@ -243,15 +247,16 @@
 }
 
 .pg-scene {
-  --scene-card: 58px;
+  --scene-card: 64px;
+  --scene-gap: 8px;
   display: flex;
   flex-wrap: wrap;
   align-items: flex-start;
   align-content: flex-start;
   justify-content: center;
-  gap: 6px;
-  width: min(100%, calc(var(--scene-card) * 2 + 6px));
-  min-height: calc(var(--scene-card) * 1.42 * 2 + 6px);
+  gap: var(--scene-gap);
+  width: min(100%, calc(var(--scene-card) * 2 + var(--scene-gap)));
+  min-height: calc(var(--scene-card) * 1.42 * 2 + var(--scene-gap));
   margin: 0 auto;
   padding: 1px 0;
 }
@@ -279,11 +284,11 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 34px;
-  padding: 8px 10px;
+  gap: 40px;
+  padding: 6px 10px;
   border-top: 1px solid var(--pg-line);
   border-bottom: 1px solid var(--pg-line);
-  height: 144px;
+  height: 150px;
 }
 
 .pg-piles__slot {
@@ -347,14 +352,14 @@
   position: relative;
   display: grid;
   place-items: center;
-  width: 84px;
-  min-height: calc(84px * 1.42);
+  width: 92px;
+  min-height: calc(92px * 1.42);
   perspective: 1000px;
 }
 
 .pg-drawn__empty {
-  width: 84px;
-  height: calc(84px * 1.42);
+  width: 92px;
+  height: calc(92px * 1.42);
   border-radius: 12px;
   border: 1px dashed var(--pg-line-2);
   display: grid;
@@ -397,14 +402,14 @@
   position: relative;
   display: grid;
   place-items: center;
-  min-width: 104px;
-  min-height: 124px;
+  min-width: 116px;
+  min-height: 136px;
 }
 
 .pg-play__stack {
   position: relative;
-  width: 104px;
-  height: 124px;
+  width: 116px;
+  height: 136px;
 }
 
 .pg-play__stack .pc {
@@ -416,8 +421,8 @@
 }
 
 .pg-play__empty {
-  width: 84px;
-  height: calc(84px * 1.42);
+  width: 92px;
+  height: calc(92px * 1.42);
   border-radius: 12px;
   border: 1px dashed var(--pg-line-2);
   display: grid;
@@ -497,7 +502,7 @@
 }
 
 .pc--lg {
-  --w: 84px;
+  --w: 92px;
 }
 
 .pc__inner {
@@ -690,6 +695,16 @@
   pointer-events: none;
 }
 
+/* any-card effect target (peek / swap): a quiet coral ring marks every legal pick */
+.pg-scene .pc.is-invite .pc__inner {
+  box-shadow: 0 0 0 1.5px rgba(232, 101, 79, 0.55), 0 0 0 5px rgba(232, 101, 79, 0.1);
+  border-radius: inherit;
+}
+
+.pg-scene .pc.is-invite:hover .pc__inner {
+  box-shadow: 0 0 0 2px var(--pg-coral), 0 0 0 8px rgba(232, 101, 79, 0.16);
+}
+
 .pc.is-selected {
   transform: translateY(-4px);
 }
@@ -765,12 +780,12 @@ body.is-dragging-card {
   align-content: center;
   gap: 8px;
   flex-wrap: wrap;
-  height: 106px;
+  min-height: 88px;
   padding: 8px 16px;
   border: 1px solid var(--pg-line);
   border-radius: 18px;
   background: var(--pg-card);
-  overflow: hidden;
+  animation: rise-in 420ms var(--ease) both;
 }
 
 .pg-hint {
@@ -906,16 +921,24 @@ body.is-dragging-card {
 .pg-rail {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 14px;
   min-width: 0;
   animation: rise-in 460ms var(--ease) 60ms both;
+}
+
+.pg-rail--left {
+  grid-area: left;
+}
+
+.pg-rail--right {
+  grid-area: right;
 }
 
 .pg-page .panel {
   border: 1px solid var(--pg-line);
   border-radius: 18px;
   background: var(--pg-card);
-  padding: 14px 15px;
+  padding: 14px 14px;
   box-shadow: none;
 }
 
@@ -1001,9 +1024,9 @@ body.is-dragging-card {
 
 .rules-list {
   display: grid;
-  gap: 7px;
-  font-size: 11.5px;
-  line-height: 1.5;
+  gap: 8px;
+  font-size: 11.2px;
+  line-height: 1.48;
   color: var(--pg-ink-2);
 }
 
@@ -1030,15 +1053,18 @@ body.is-dragging-card {
 .pg-toast {
   position: fixed;
   left: 50%;
-  bottom: 26px;
+  top: 66px;
   z-index: 60;
-  transform: translate(-50%, 12px);
+  max-width: calc(100vw - 32px);
+  transform: translate(-50%, -12px);
   padding: 9px 15px;
   border-radius: 999px;
   background: var(--pg-ink);
   color: #fdfaf2;
   font-size: 12px;
   font-weight: 500;
+  line-height: 1.35;
+  text-align: center;
   box-shadow: 0 12px 30px rgba(35, 41, 65, 0.22);
   opacity: 0;
   pointer-events: none;
@@ -1233,25 +1259,26 @@ body.is-dragging-card {
 
 /* ------------------------------- responsive ------------------------------- */
 
-@media (max-width: 1080px) {
+@media (max-width: 1200px) {
   .pg {
     grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "main" "left" "right";
+    max-width: 980px;
+    gap: 14px;
   }
 
-  .pg-rail {
+  .pg-rail--left {
     display: grid;
     grid-template-columns: 1fr 1fr;
     gap: 12px;
-  }
-
-  .pg-rail .panel:last-child {
-    grid-column: 1 / -1;
+    align-items: start;
   }
 }
 
 @media (max-width: 720px) {
   .pg {
-    padding: 14px 12px 48px;
+    padding: 10px 12px 48px;
+    gap: 12px;
   }
 
   .pg-table {
@@ -1285,8 +1312,7 @@ body.is-dragging-card {
 
   .pg-scene {
     --scene-card: 56px;
-    gap: 6px;
-    min-height: calc(var(--scene-card) * 1.42 * 2 + 6px);
+    --scene-gap: 6px;
   }
 
   .pg-piles {
@@ -1320,12 +1346,12 @@ body.is-dragging-card {
     height: calc(68px * 1.42);
   }
 
-  .pg-rail {
+  .pg-rail--left {
     grid-template-columns: 1fr;
   }
 
   .pg-actions {
-    height: 158px;
+    min-height: 112px;
   }
 
   .pg-page .seg button {
@@ -1362,8 +1388,7 @@ body.is-dragging-card {
 
   .pg-scene {
     --scene-card: 50px;
-    gap: 5px;
-    min-height: calc(var(--scene-card) * 1.42 * 2 + 5px);
+    --scene-gap: 5px;
   }
 
   .pg-piles {

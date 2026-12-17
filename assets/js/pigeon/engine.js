@@ -270,9 +270,9 @@
     }
 
     state.play.push(card);
-    log(state, who, "Ditches and plays " + publicName(card) + ".");
 
     if (card.kind === "witness" || card.kind === "meatball") {
+      log(state, who, "Ditches " + publicName(card) + " onto the pile.");
       var wv = card.kind === "witness" ? card.wv : 0;
       state.phase = "end";
       for (var p = 0; p < state.players.length; p++) {
@@ -285,6 +285,8 @@
       return { ok: true, event: "end", card: card };
     }
 
+    // A power card can only be used as an action straight from the draw pile.
+    log(state, who, "Uses " + publicName(card) + ".");
     state.phase = "effect";
     state.effect = effectFor(card);
     return { ok: true, event: "effect", effect: state.effect, card: card };
@@ -301,15 +303,15 @@
       var e = entry(card);
       e.known[state.turn] = true;
       me.scene.push(e);
-      log(state, state.turn, "The Rat runs straight back into the scene \u2014 you keep the new card.");
+      log(state, state.turn, "Keeps the drawn card as the Rat runs home.");
       state.phase = "end";
       return { ok: true, event: "rat", card: card };
     }
 
     state.play.push(card);
-    log(state, state.turn, "Plays " + publicName(card) + ".");
 
     if (card.kind === "witness" || card.kind === "meatball") {
+      log(state, state.turn, "Plays " + publicName(card) + ".");
       state.phase = "race";
       state.race = { wv: card.kind === "witness" ? card.wv : 0, card: card, resolved: false };
       var canRace = false;
@@ -323,10 +325,10 @@
       return { ok: true, event: "race", race: state.race, card: card };
     }
 
-    // pigeon card: set up its effect
-    state.phase = "effect";
-    state.effect = effectFor(card);
-    return { ok: true, event: "effect", effect: state.effect, card: card };
+    // A power card swapped out of a scene is a dead value card: no action.
+    log(state, state.turn, "Plays " + publicName(card) + " as a plain card \u2014 no action from a scene.");
+    state.phase = "end";
+    return { ok: true, event: "dead", card: card };
   }
 
   function effectFor(card) {
@@ -427,6 +429,7 @@
     if (!scene[index]) return { ok: false, reason: "no-card" };
     scene[index].known[who] = true;
     state.peeked = { player: who, owner: owner, index: index, card: scene[index].card };
+    log(state, who, "Peeks at a card.");
     return { ok: true, card: scene[index].card };
   }
 
@@ -455,7 +458,7 @@
     if (!ea || !eb) return { ok: false, reason: "no-card" };
     state.players[a.owner].scene[a.index] = eb;
     state.players[b.owner].scene[b.index] = ea;
-    log(state, state.turn, "Two cards change places.");
+    log(state, state.turn, "Swaps two cards.");
     return { ok: true };
   }
 
@@ -477,7 +480,7 @@
       if (owner === who) e.known[who] = true;
       scene.push(e);
     }
-    log(state, who, "Kingpin eliminates a card.");
+    log(state, who, "Eliminates a card with Kingpin.");
     return { ok: true, card: card, replaced: replaced };
   }
 
@@ -487,7 +490,11 @@
       if (!state.draw.length) return { ok: false, reason: "empty-draw" };
       var card = state.draw.pop();
       state.players[to].scene.push(entry(card));
-      log(state, state.turn, "Kingpin plants a card in the other scene.");
+      log(
+        state,
+        state.turn,
+        "Plants a card in " + (to === 0 ? "your" : "the Pigeon's") + " scene."
+      );
       return { ok: true, card: card };
     }
     return { ok: false };
@@ -624,15 +631,12 @@
   }
 
   // which card of mine do I most want to get rid of / play right now
+  // powers kept in a scene are just value cards now: judge them by points
   function playPriority(card, state) {
     var v = scoreOfCard(card, state);
     if (card.kind === "rat") return -8; // never volunteer the rat
     if (card.kind === "meatball") return -6; // keep the zero
-    if (card.kind === "bamboozle") return 9;
-    if (card.kind === "kingpin") return 8;
-    if (card.kind === "pigeon") return 6;
-    if (card.kind === "vendetta") return 7;
-    return v; // witnesses: dump the priciest
+    return v; // witnesses and dead-value powers: dump the priciest
   }
 
   function botSwapChoice(state, tier) {

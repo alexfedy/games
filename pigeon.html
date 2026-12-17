@@ -97,7 +97,7 @@
         <section class="pg-actions" id="actions" aria-live="polite"></section>
       </div>
 
-      <aside class="pg-rail">
+      <aside class="pg-rail pg-rail--left" aria-label="Your notes and table talk">
         <div class="panel">
           <h2>What you know</h2>
           <div class="notes-list" id="notes"></div>
@@ -107,17 +107,20 @@
           <h2>Table talk</h2>
           <div class="pg-log" id="log"></div>
         </div>
+      </aside>
 
+      <aside class="pg-rail pg-rail--right" aria-label="How it works">
         <div class="panel">
           <h2>How it works</h2>
           <div class="rules-list">
             <div><em>Goal</em><span>Lowest total in your crime scene <b>escapes the law</b>.</span></div>
-            <div><em>Deal</em><span>Four cards, face down. Look at any two, once.</span></div>
-            <div><em>Turn</em><span>Draw, then swap it into your scene — the card it replaces is played — or ditch it onto the pile. Drag the card or use the buttons.</span></div>
-            <div><em>Witness</em><span>A number hits the pile — slap the same number from any scene. Guessed wrong? That card goes back and you take a penalty from the deck.</span></div>
-            <div><em>Powers</em><span>Kingpin <b>1</b> · eliminate or plant. Stool Pigeon <b>7</b> · peek. Vendetta <b>4</b> · peek + swap. Bamboozle <b>5</b> · swap any two.</span></div>
-            <div><em>Specials</em><span>Meatball is worth <b>0</b> and can be slapped as a witness. Rat is worth the top of the deck; only Kingpin or a swap moves it.</span></div>
-            <div><em>Peeks</em><span>Only your two opening looks and the Stool Pigeon / Vendetta powers flip a card face up.</span></div>
+            <div><em>Deal</em><span>Four cards face down. Look at any two, once.</span></div>
+            <div><em>Turn</em><span>Draw from the deck — or take the play pile when a witness or Meatball is on top — then keep the drawn card in your scene or play it.</span></div>
+            <div><em>Keep it</em><span>Swap the drawn card into your scene. The card it replaces hits the pile: a witness can start a race; a power is a dead value card.</span></div>
+            <div><em>Powers</em><span>Only a power <b>drawn from the deck</b> can be used as its action. Kingpin <b>1</b> · eliminate or plant. Stool Pigeon <b>7</b> · peek any card. Vendetta <b>4</b> · peek then swap. Bamboozle <b>5</b> · swap any two.</span></div>
+            <div><em>Witness</em><span>When a witness hits the pile and its number sits in either scene, slap that card before time runs out. A wrong slap takes a penalty card from the deck.</span></div>
+            <div><em>Specials</em><span>Meatball is worth <b>0</b> and can never be matched. The Rat is worth the top of the deck; swap it out and it runs home while you keep the new card.</span></div>
+            <div><em>Peeks</em><span>Your two opening looks, and the Stool Pigeon / Vendetta powers, flip any face-down card on the table.</span></div>
             <div><em>Knock</em><span>Stop drawing. Everyone gets one last turn, then reveal: lowest total wins, fewest cards breaks ties.</span></div>
           </div>
         </div>

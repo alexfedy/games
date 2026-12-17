@@ -92,7 +92,7 @@ test("ditching a witness plays it and opens the race immediately", () => {
   assert.equal(s.race.wv, 2);
 });
 
-test("ditching a power plays it and triggers its effect", () => {
+test("using a drawn power plays it and triggers its effect", () => {
   const s = fakeState();
   s.turn = 0;
   s.phase = "draw";
@@ -105,6 +105,26 @@ test("ditching a power plays it and triggers its effect", () => {
   assert.equal(s.phase, "effect");
   assert.equal(s.play[s.play.length - 1].kind, "bamboozle");
   assert.equal(s.effect.kind, "swap");
+});
+
+test("a power swapped out of a scene is a dead value card", () => {
+  const s = fakeState();
+  s.turn = 0;
+  s.phase = "draw";
+  s.players[0].scene = [e(power("bamboozle", 5))];
+  s.players[1].scene = [];
+  s.draw = [witness(2)];
+
+  Engine.draw(s, "draw");
+  const res = Engine.swap(s, 0);
+
+  assert.equal(res.ok, true);
+  assert.equal(res.event, "dead");
+  assert.equal(s.phase, "end");
+  assert.equal(s.effect, null);
+  assert.equal(s.play[s.play.length - 1].kind, "bamboozle");
+  assert.equal(s.players[0].scene[0].card.wv, 2);
+  assert.equal(s.players[0].scene[0].known[0], true);
 });
 
 test("ditching a witness with no match just ends the turn", () => {

@@ -142,6 +142,39 @@
     vendetta: "PEEK + SWAP",
   };
 
+  var USE_FOR = {
+    kingpin: "Use Eliminate",
+    pigeon: "Use Peek",
+    bamboozle: "Use Swap",
+    vendetta: "Use Peek + Swap",
+  };
+
+  function isPowerCard(card) {
+    return (
+      !!card &&
+      card.kind !== "witness" &&
+      card.kind !== "meatball" &&
+      card.kind !== "rat"
+    );
+  }
+
+  function faceDownTotal() {
+    if (!game) return 0;
+    return game.players[0].scene.length + game.players[1].scene.length;
+  }
+
+  // A drawn power needs at least one legal target for its action.
+  function powerUsable(card) {
+    if (!card || !game) return false;
+    if (card.kind === "kingpin") {
+      return game.players[0].scene.length > 0 || game.draw.length > 0;
+    }
+    if (card.kind === "pigeon") return faceDownTotal() > 0;
+    if (card.kind === "bamboozle") return faceDownTotal() >= 2;
+    if (card.kind === "vendetta") return faceDownTotal() > 0;
+    return false;
+  }
+
   function pointsOf(card) {
     if (!card) return 0;
     if (card.kind === "rat") return "?";
@@ -212,6 +245,7 @@
     if (isPower) cls += " pc--power";
     if (action.length > 5) cls += " pc--long";
     if (opts.clickable) cls += " is-clickable";
+    if (opts.invite) cls += " is-invite";
     if (opts.selected) cls += " is-selected";
     if (opts.target) cls += " is-target";
     if (opts.deal) cls += " is-deal";
@@ -280,6 +314,7 @@
   function sceneClickable(owner) {
     if (!game) return false;
     if (game.phase === "race") return true;
+    if (busy) return false;
     if (game.phase === "give") return owner === 0;
     if (game.phase === "swap" && game.turn === 0) return owner === 0 && pickMode;
     if (game.phase === "effect" && game.turn === 0 && game.effect) {
@@ -322,6 +357,12 @@
         flipIn: flipIn,
         flipDelay: flipDelay,
         clickable: clickable,
+        invite:
+          clickable &&
+          !shown &&
+          game.phase === "effect" &&
+          game.effect &&
+          game.effect.kind !== "kingpin",
         selected: selected,
         target:
           clickable &&
@@ -368,7 +409,15 @@
       live = true;
       isRace = true;
     } else if (game.phase === "swap" && game.turn === 0) {
-      text = pickMode ? "PICK THE CARD TO REPLACE" : "DRAG TO A CARD OR THE PILE";
+      if (pickMode) {
+        text = "PICK THE CARD TO REPLACE";
+      } else if (isPowerCard(game.drawn)) {
+        text = ACTION_FOR[game.drawn.kind] + " \u2014 USE IT OR KEEP IT";
+      } else if (game.drawn && game.drawn.kind === "rat") {
+        text = "RAT \u2014 SWAP IT IN OR SEND IT HOME";
+      } else {
+        text = "DRAG TO A CARD OR THE PILE";
+      }
       live = true;
     } else if (game.phase === "give") {
       text = "MATCHED — HAND OVER A CARD";
@@ -376,7 +425,7 @@
     } else if (game.phase === "effect" && game.turn === 0) {
       var eff = game.effect;
       if (eff.kind === "kingpin") text = "KINGPIN — ELIMINATE OR PLANT";
-      else if (eff.kind === "peek") text = "STOOL PIGEON — PEEK AT A CARD";
+      else if (eff.kind === "peek") text = "STOOL PIGEON — PEEK AT ANY CARD";
       else if (eff.kind === "swap") text = "BAMBOOZLE — SWAP TWO CARDS";
       else if (eff.kind === "vendetta") text = "VENDETTA — PEEK, THEN SWAP";
       live = true;
@@ -443,7 +492,7 @@
       el.drawnLabel.textContent = isYou ? "Your draw" : "Pigeon drew";
     } else {
       el.drawn.appendChild(h("div", { class: "pg-drawn__empty", text: "\u2014" }));
-      el.drawnLabel.textContent = "In hand";
+      el.drawnLabel.textContent = "Drawn";
     }
   }
 
@@ -482,20 +531,34 @@
   var HUMAN_VERB = [
     [/^Drew /, "draw "],
     [/^Swaps /, "swap "],
+    [/^Switched /, "switch "],
     [/^Plays /, "play "],
     [/^Ditches /, "ditch "],
+    [/^Uses /, "use "],
+    [/^Peeks /, "peek "],
+    [/^Keeps /, "keep "],
+    [/^Matches /, "match "],
     [/^Matched /, "match "],
     [/^Slapped /, "slap "],
+    [/^Eliminates /, "eliminate "],
+    [/^Plants /, "plant "],
     [/^Hands /, "hand "],
     [/^KNOCKS\b/, "knock"],
   ];
   var BOT_VERB = [
     [/^Drew /, "draws "],
     [/^Swaps /, "swaps "],
+    [/^Switched /, "switches "],
     [/^Plays /, "plays "],
     [/^Ditches /, "ditches "],
+    [/^Uses /, "uses "],
+    [/^Peeks /, "peeks "],
+    [/^Keeps /, "keeps "],
+    [/^Matches /, "matches "],
     [/^Matched /, "matches "],
     [/^Slapped /, "slaps "],
+    [/^Eliminates /, "eliminates "],
+    [/^Plants /, "plants "],
     [/^Hands /, "hands "],
     [/^KNOCKS\b/, "knocks"],
   ];
@@ -511,7 +574,6 @@
         changed = true;
       }
     });
-    if (who === 1) t = t.replace(/\byou keep the new card\b/, "it keeps the new card");
     if (changed) t = t.charAt(0).toLowerCase() + t.slice(1);
     return t;
   }
@@ -574,7 +636,7 @@
 
     if (game.phase === "race") {
       hint.innerHTML =
-        "A witness is down \u2014 slap the matching number from <strong>any</strong> scene before the window closes.";
+        "A witness hit the pile \u2014 slap the matching number from <strong>either</strong> scene before the window closes.";
       el.actions.appendChild(h("div", { class: "pg-racebar" }, h("i", {})));
       return;
     }
@@ -590,27 +652,82 @@
     }
 
     if (game.phase === "swap" && game.drawn) {
+      var drawn = game.drawn;
+      var power = isPowerCard(drawn);
+
       if (pickMode) {
+        if (power) {
+          hint.innerHTML =
+            "Click the card to replace with <strong>" +
+            cardLabel(drawn) +
+            "</strong>. You keep it as a value card; the card it replaces goes to the pile — a witness can start a race, a power is dead.";
+          addBtn(USE_FOR[drawn.kind] + " instead", {
+            primary: true,
+            disabled: !powerUsable(drawn),
+            onClick: useDrawnPower,
+          });
+          addBtn("Back", { onClick: resetPick });
+        } else {
+          hint.innerHTML =
+            "Click the card you want to replace, or drag the drawn card straight onto it. The replaced card goes to the pile — a witness can start a race; a power is a dead value card.";
+          addBtn("Back", { onClick: resetPick });
+          addBtn(drawn.kind === "rat" ? "Send it home" : "Ditch instead", { onClick: doDitch });
+        }
+        return;
+      }
+
+      if (power) {
         hint.innerHTML =
-          "Click the card you want to replace, or drag the drawn card straight onto it. The replaced card goes onto the play pile and does its thing.";
-        addBtn("Back", { onClick: resetPick });
-        addBtn("Ditch instead", { onClick: doDitch });
-      } else {
+          "You drew <strong>" +
+          cardLabel(drawn) +
+          "</strong> (" +
+          pointsOf(drawn) +
+          " pts). Use its <strong>" +
+          ACTION_FOR[drawn.kind] +
+          "</strong> action, or swap it into your scene to keep it.";
+        addBtn(USE_FOR[drawn.kind], {
+          primary: true,
+          disabled: !powerUsable(drawn),
+          title: powerUsable(drawn)
+            ? "Play the drawn power card for its action"
+            : "No legal target on the table \u2014 keep it as a value card",
+          onClick: useDrawnPower,
+        });
+        addBtn("Keep it", {
+          title: "Swap the drawn card into your scene",
+          onClick: enterPickMode,
+        });
+        return;
+      }
+
+      if (drawn.kind === "rat") {
         hint.innerHTML =
-          "You drew <strong>" + cardLabel(game.drawn) + "</strong>. Drag it onto one of your cards to swap, or onto the play pile to ditch it.";
+          "You drew the <strong>Rat</strong>. Swap it into your scene, or send it straight home — either way it lands in your scene. Swap out a Rat already in your scene and it runs back while you keep the new card.";
         addBtn("Keep it", {
           primary: true,
           title: "Swap the drawn card into your scene",
-          onClick: function () {
-            pickMode = true;
-            render();
-          },
+          onClick: enterPickMode,
         });
-        addBtn("Ditch it", {
-          title: "Play the drawn card straight onto the pile",
+        addBtn("Send it home", {
+          title: "Put the Rat straight into your scene",
           onClick: doDitch,
         });
+        return;
       }
+
+      hint.innerHTML =
+        "You drew <strong>" +
+        cardLabel(drawn) +
+        "</strong>. Drag it onto one of your cards to swap, or onto the play pile to ditch it.";
+      addBtn("Keep it", {
+        primary: true,
+        title: "Swap the drawn card into your scene",
+        onClick: enterPickMode,
+      });
+      addBtn("Ditch it", {
+        title: "Play the drawn card straight onto the pile",
+        onClick: doDitch,
+      });
       return;
     }
 
@@ -638,7 +755,7 @@
       return;
     }
 
-    hint.textContent = "\u2026";
+    hint.textContent = game.phase === "end" ? "Resolving\u2026" : "\u2026";
   }
 
   function paintEffectActions(hint) {
@@ -647,61 +764,78 @@
       hint.textContent = "";
       return;
     }
+    var total = faceDownTotal();
 
     if (eff.kind === "kingpin") {
+      var canElim = game.players[0].scene.length > 0;
+      var canPlant = game.draw.length > 0;
+
       if (kingpinMode === "eliminate") {
-        hint.innerHTML = "Click one of your own cards to eliminate it. It is replaced from the draw pile.";
+        hint.innerHTML = canPlant
+          ? "Click one of your own cards to eliminate it. It is replaced from the top of the draw pile."
+          : "Click one of your own cards to eliminate it. The draw pile is empty, so nothing replaces it.";
         addBtn("Cancel", { onClick: resetPick });
         return;
       }
-      hint.innerHTML = "Kingpin: eliminate one of your cards, or plant the top draw card on Pigeon.";
+
+      if (!canElim && !canPlant) {
+        hint.innerHTML = "Kingpin has nothing to target — the effect ends.";
+        addBtn("Continue", { primary: true, onClick: finishEffect });
+        return;
+      }
+
+      hint.innerHTML =
+        "Kingpin: eliminate one of your <strong>own</strong> cards, or plant the top draw card face down on the Pigeon.";
       addBtn("Eliminate mine", {
+        disabled: !canElim,
         onClick: function () {
           kingpinMode = "eliminate";
           render();
         },
       });
       addBtn("Plant on Pigeon", {
-        disabled: !game.draw.length,
-        onClick: function () {
-          E.kingpinDrop(game, 1);
-          E.effectEnd(game);
-          toast("A card lands face down in the Pigeon's scene.");
-          render();
-          scheduleAdvance(700);
-        },
+        primary: true,
+        disabled: !canPlant,
+        onClick: plantOnPigeon,
       });
       return;
     }
 
     if (eff.kind === "peek") {
-      hint.innerHTML = "Click any face-down card to flip it and look.";
-      addBtn("Skip peek", {
-        onClick: function () {
-          E.effectPeekDone(game);
-          render();
-          scheduleAdvance(520);
-        },
-      });
+      if (!total) {
+        hint.innerHTML = "No face-down cards to peek at.";
+        addBtn("Continue", { primary: true, onClick: finishEffect });
+        return;
+      }
+      hint.innerHTML =
+        "Click <strong>any</strong> face-down card — yours or the Pigeon's — to flip it and look.";
+      addBtn("Skip peek", { onClick: finishEffect });
       return;
     }
 
     if (eff.kind === "vendetta" && eff.step === "peek") {
-      hint.innerHTML = "Vendetta: flip a card first, then swap any two.";
-      addBtn("Skip peek", {
-        onClick: function () {
-          E.effectPeekDone(game);
-          render();
-        },
-      });
+      if (!total) {
+        hint.innerHTML = "No face-down cards to peek at — moving on to the swap.";
+        addBtn("Continue", { primary: true, onClick: skipToSwap });
+        return;
+      }
+      hint.innerHTML =
+        "Vendetta: flip <strong>any</strong> face-down card first, then swap any two cards on the table.";
+      addBtn("Skip peek", { onClick: skipToSwap });
       return;
     }
 
     if (eff.kind === "swap" || (eff.kind === "vendetta" && eff.step === "swapA")) {
+      if (total < 2) {
+        hint.innerHTML = "Fewer than two face-down cards on the table — nothing to swap.";
+        addBtn("Continue", { primary: true, onClick: finishEffect });
+        return;
+      }
       hint.innerHTML = selection
         ? "Now click the second card. The two cards trade places."
-        : "Click two face-down cards to swap them \u2014 yours or theirs.";
+        : "Click <strong>any two</strong> face-down cards on the table — yours or the Pigeon's.";
       if (selection) addBtn("Clear pick", { onClick: resetPick });
+      addBtn("Skip swap", { onClick: finishEffect });
     }
   }
 
@@ -740,7 +874,7 @@
         : game.phase === "swap"
         ? pickMode
           ? " \u00b7 picking a card"
-          : " \u00b7 draw in hand"
+          : " \u00b7 card drawn"
         : " \u00b7 your turn";
     el.youSub.textContent =
       game.phase === "over"
@@ -760,6 +894,14 @@
     opts = opts || {};
     if (!card || !from || !to || reducedMotion()) return;
     if (!from.width || !to.width) return;
+    if (
+      !isFinite(from.left) ||
+      !isFinite(from.top) ||
+      !isFinite(to.left) ||
+      !isFinite(to.top)
+    ) {
+      return;
+    }
 
     var faceUp = opts.faceUp !== false;
     var ghost = cardEl(card, {
@@ -1007,6 +1149,47 @@
     render();
   }
 
+  function enterPickMode() {
+    pickMode = true;
+    render();
+  }
+
+  function useDrawnPower() {
+    if (busy || !game || game.phase !== "swap" || game.turn !== 0 || !game.drawn) return;
+    if (!isPowerCard(game.drawn) || !powerUsable(game.drawn)) return;
+    doDitch();
+  }
+
+  function finishEffect() {
+    if (busy || !game || game.phase !== "effect") return;
+    kingpinMode = null;
+    selection = null;
+    E.effectEnd(game);
+    render();
+    scheduleAdvance(520);
+  }
+
+  function skipToSwap() {
+    if (busy || !game || game.phase !== "effect" || !game.effect) return;
+    E.effectPeekDone(game);
+    selection = null;
+    render();
+  }
+
+  function plantOnPigeon() {
+    if (!game || game.phase !== "effect" || !game.effect || game.effect.kind !== "kingpin") return;
+    var drawRect = rectOf("#draw-btn .pc");
+    var before = game.players[1].scene.length;
+    var drop = E.kingpinDrop(game, 1);
+    E.effectEnd(game);
+    render();
+    if (drop.ok) {
+      flyCard(drop.card, drawRect, sceneRect(1, before), { faceUp: false });
+      toast("A card lands face down in the Pigeon's scene.");
+    }
+    scheduleAdvance(760);
+  }
+
   function doDraw(from) {
     if (busy || !game) return;
     if (game.phase !== "draw" || game.turn !== 0) return;
@@ -1092,6 +1275,10 @@
     if (busy || !game || game.phase !== "swap" || game.turn !== 0) return;
     var card = game.drawn;
     if (!card) return;
+    if (isPowerCard(card) && !powerUsable(card)) {
+      toast("No legal target for " + cardLabel(card) + " \u2014 keep it instead.");
+      return;
+    }
 
     var sourceRect = fromRect || drawnRect();
     var res = E.discard(game);
@@ -1128,9 +1315,16 @@
       render();
       return;
     }
-    if (res.event === "rat") {
+    if (res.event === "dead") {
+      toast(cardLabel(res.card) + " is a dead card on the pile \u2014 no action.");
       render();
       scheduleAdvance(820);
+      return;
+    }
+    if (res.event === "rat") {
+      toast("The Rat runs straight home \u2014 it's in your scene now.");
+      render();
+      scheduleAdvance(1000);
       return;
     }
     render();
@@ -1177,6 +1371,7 @@
       var goneNode = cardNode(0, index);
       var goneRect = goneNode ? goneNode.getBoundingClientRect() : null;
       var goneCard = game.players[0].scene[index] ? game.players[0].scene[index].card : null;
+      var drawRect = rectOf("#draw-btn .pc");
       var r = E.eliminate(game, 0, 0, index);
       if (!r.ok) return;
       E.effectEnd(game);
@@ -1189,6 +1384,11 @@
           width: goneRect.width,
           height: goneRect.height,
         }, { faceUp: true, throw: true });
+      }
+      if (r.replaced) {
+        flyCard(r.replaced, drawRect, sceneRect(0, game.players[0].scene.length - 1), {
+          faceUp: false,
+        });
       }
       toast("Eliminated" + (goneCard ? " " + cardLabel(goneCard) : "") + ".");
       scheduleAdvance(720);
@@ -1309,7 +1509,11 @@
     var res = E.slam(game, 0, owner, index);
 
     if (!res.ok) {
-      toast("Wrong card \u2014 penalty card added to your scene.");
+      toast(
+        res.penalty
+          ? "Wrong card \u2014 penalty card added to your scene."
+          : "Wrong card \u2014 the draw pile is empty, so no penalty card."
+      );
       render();
       if (res.penalty) {
         flyCard(
@@ -1496,8 +1700,10 @@
 
   function botDitch() {
     if (!game || game.turn !== 1 || game.phase !== "swap") return;
-    botNote = "Ditching it straight to the pile";
     var card = game.drawn;
+    botNote = isPowerCard(card)
+      ? "Using " + cardLabel(card) + "'s power"
+      : "Ditching it straight to the pile";
     var sourceRect = drawnRect();
     var res = E.discard(game);
     if (!res.ok) {
@@ -1542,6 +1748,13 @@
         botTimer = null;
         botEffect();
       }, 980);
+      return;
+    }
+    if (res.event === "dead") {
+      busy = false;
+      botNote = cardLabel(res.card) + " is a dead card on the pile";
+      render();
+      scheduleAdvance(1050);
       return;
     }
     if (res.event === "rat") {
