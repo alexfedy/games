@@ -1,14 +1,18 @@
 # Games
 
 Three practice tables against a bot: heads-up no-limit hold'em, six-deck
-blackjack, and Stool Pigeon dealt from a standard deck plus two jokers. No build step, no
-dependencies, no network calls — opening `index.html` directly works.
+blackjack, and Stool Pigeon dealt from a standard deck plus two jokers. No build step and no
+dependencies — opening `index.html` directly works, and solo play never touches the network.
+Online Stool Pigeon for two adds one serverless function and a Redis store on Vercel.
 
 ```
 index.html          hub: wallet, lifetime stats, all three tables
 poker.html          10/20 heads-up NLHE with live equity
 blackjack.html      six-deck blackjack with shoe-aware odds
 pigeon.html         Stool Pigeon — paper, navy ink and one coral accent
+api/pigeon.js       Vercel function for online rooms
+lib/pigeon-room.js  room service: create / join / state / action / leave
+lib/store-upstash.js  tiny Upstash Redis REST client
 assets/css/         tokens, base, hub, poker, blackjack, pigeon
 assets/js/core/     cards, rng, money, storage, difficulty, dom, card-ui, ui
 assets/js/poker/    evaluator, engine, equity, bot, ui
@@ -46,6 +50,32 @@ Click a card to act; the bar under the table always says what is legal.
 The wallet is shared. If a table goes broke, options offer a bankroll reset
 without wiping lifetime stats. Stool Pigeon costs nothing to play — it keeps its
 own win/streak record.
+
+### Online Stool Pigeon
+
+Press **Play online** on the Stool Pigeon page, create a room, and share the
+four-digit number it shows. The other player enters that number to take the
+second seat; the table deals the moment they join. Both players choose their
+two opening looks at the same time, and the first player is picked at random.
+
+The server owns the game. Each browser only ever receives its own seat's view —
+the opponent's face-down cards, the draw pile and the other player's private
+peeks are never sent. During a race both seats see the same deadline, so the
+slap window is shared. Moves travel over a single `POST /api/pigeon` call and
+the client polls for the opponent's moves (faster while a race is live).
+
+Reloading the page keeps your seat for that tab; **Leave room** (or closing the
+room while waiting) ends the room for both players. Online hands do not count
+toward the solo win/loss record. On the `file://` copy the button only explains
+that online play lives on the live site.
+
+Rooms live in Upstash Redis under `pigeon:room:<code>` for six hours. The
+Vercel project needs one of the Marketplace variable pairs
+`UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN`,
+`UPSTASH_REDIS_KV_REST_API_URL` / `UPSTASH_REDIS_KV_REST_API_TOKEN`, or
+`KV_REST_API_URL` / `KV_REST_API_TOKEN` (set automatically by installing
+Upstash from the Vercel Marketplace). Without them `/api/pigeon` answers 503
+and the page says online play isn't configured yet.
 
 ## Rules
 
@@ -152,8 +182,13 @@ starting peeks, cards you placed yourself, and anything a pigeon power revealed.
 ## Storage
 
 Bankroll, the seated poker stack, lifetime hands, wins, net and biggest pot are
-stored under `localStorage["games.v1"]`. Nothing leaves the browser. Options on
-each page reset the bankroll or erase everything.
+stored under `localStorage["games.v1"]`. Nothing leaves the browser except the
+moves of an online Stool Pigeon room. Options on each page reset the bankroll or
+erase everything.
+
+An online room's seat token lives in `sessionStorage["pigeon.online"]` for the
+tab, so a reload rejoins the same seat. The room document itself sits in
+Upstash Redis and expires after six hours of inactivity.
 
 ## Tests
 
@@ -178,3 +213,6 @@ The suites cover:
   stacking race and wrong-card penalties, the give-back rule, the rat bounce,
   every pigeon effect, scoring including the rat's draw-pile value, knock and
   tiebreaks, and termination over random self-play
+- online rooms: four-digit codes and two seats, hidden-card isolation between
+  seats, action validation, shared opening looks, the race deadline and expired
+  race settlement, rematch, and closing a room

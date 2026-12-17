@@ -35,6 +35,9 @@
 
   var SUITS = ["c", "d", "h", "s"];
 
+  // How long the race stays open after a witness hits the pile.
+  var RACE_MS = 3200;
+
   var SPECIALS = [
     { kind: "kingpin", r: 11, pts: 1 },
     { kind: "pigeon", r: 12, pts: 7 },
@@ -142,8 +145,11 @@
     }
 
     // The bot remembers its bottom two. You choose any two in the opening peek.
-    players[1].scene[2].known[1] = true;
-    players[1].scene[3].known[1] = true;
+    // Online both seats are people, so nobody gets a free look.
+    if (!opts.online) {
+      players[1].scene[2].known[1] = true;
+      players[1].scene[3].known[1] = true;
+    }
 
     var state = {
       v: 1,
@@ -165,6 +171,8 @@
       penaltyFlash: null,
       givePending: null,
       openingLeft: 2,
+      openingLeftBy: opts.online ? [2, 2] : [2, 0],
+      online: !!opts.online,
     };
 
     log(state, -1, "Four cards each, face down. Look at any two of yours.");
@@ -172,15 +180,27 @@
     return state;
   }
 
-  // the human's two opening looks; pick any two cards in their own scene
-  function openingPeek(state, index) {
-    if (!state.openingLeft) return { ok: false, reason: "no-looks-left" };
-    var scene = state.players[0].scene;
+  // the opening looks; each seat picks any two cards in its own scene
+  function openingPeekAs(state, seat, index) {
+    var bySeat = state.openingLeftBy;
+    var left = bySeat ? bySeat[seat] : seat === 0 ? state.openingLeft : 0;
+    if (!left) return { ok: false, reason: "no-looks-left" };
+    var scene = state.players[seat].scene;
     if (!scene[index]) return { ok: false, reason: "no-card" };
-    if (scene[index].known[0]) return { ok: false, reason: "already-known" };
-    scene[index].known[0] = true;
-    state.openingLeft -= 1;
-    return { ok: true, card: scene[index].card, left: state.openingLeft };
+    if (scene[index].known[seat]) return { ok: false, reason: "already-known" };
+    scene[index].known[seat] = true;
+    if (bySeat) bySeat[seat] = left - 1;
+    if (seat === 0) state.openingLeft = Math.max(0, state.openingLeft - 1);
+    return {
+      ok: true,
+      card: scene[index].card,
+      left: bySeat ? bySeat[seat] : state.openingLeft,
+    };
+  }
+
+  // the human's two opening looks in a solo game
+  function openingPeek(state, index) {
+    return openingPeekAs(state, 0, index);
   }
 
   function beginTurn(state) {
@@ -347,6 +367,15 @@
   }
 
   /* --------------------------- the race --------------------------- */
+
+  // nobody slapped in time: the witness stays on the pile, the turn ends
+  function raceExpire(state) {
+    if (state.phase !== "race" || !state.race) return { ok: false, reason: "no-race" };
+    state.race = null;
+    log(state, -1, "Nobody slapped it. The witness stays on the pile.");
+    state.phase = "end";
+    return { ok: true };
+  }
 
   function findMatch(state, playerIdx, wv) {
     var scene = state.players[playerIdx].scene;
@@ -598,6 +627,135 @@
     return low === Infinity ? 0 : low;
   }
 
+  /* --------------------------- online views --------------------------- */
+
+  // A card the receiver is not allowed to know. Never carries its value.
+  var HIDDEN = { hidden: true, kind: "hidden", pts: 0 };
+
+  // Build the honest view of the table for one seat. Everything the seat has
+  // not seen is replaced by HIDDEN, and the seat always sits at the bottom
+  // (players[0]) so the table UI can render it unchanged.
+  function viewFor(state, seat) {
+    if (!state) return null;
+    seat = seat === 1 ? 1 : 0;
+    var other = 1 - seat;
+    var over = state.phase === "over";
+    var mine = state.players[seat];
+    var theirs = state.players[other];
+
+    function projectScene(player) {
+      return player.scene.map(function (entry) {
+        var known = over || !!entry.known[seat];
+        return {
+          card: known ? entry.card : HIDDEN,
+          known: [known, false],
+        };
+      });
+    }
+
+    var view = {
+      v: state.v,
+      online: true,
+      seat: seat,
+      phase: state.phase,
+      round: state.round,
+      turn: state.turn === seat ? 0 : 1,
+      knockedBy:
+        state.knockedBy == null ? null : state.knockedBy === seat ? 0 : 1,
+      turnsLeft: state.turnsLeft,
+      players: [
+        { name: "You", isBot: false, scene: projectScene(mine) },
+        { name: "Pigeon", isBot: true, scene: projectScene(theirs) },
+      ],
+      play: state.play.slice(),
+      draw: [],
+      drawn: null,
+      swapped: null,
+      race: null,
+      effect: null,
+      peeked: null,
+      penaltyFlash: null,
+      givePending: null,
+      openingLeft: state.openingLeftBy
+        ? state.openingLeftBy[seat]
+        : seat === 0
+        ? state.openingLeft
+        : 0,
+      openingOpponentLeft: state.openingLeftBy
+        ? state.openingLeftBy[other]
+        : other === 0
+        ? state.openingLeft
+        : 0,
+      result: null,
+      log: state.log.map(function (row) {
+        return {
+          who: row.who === -1 ? -1 : row.who === seat ? 0 : 1,
+          text: row.text,
+          turn: row.turn,
+        };
+      }),
+    };
+
+    for (var i = 0; i < state.draw.length; i++) view.draw.push(HIDDEN);
+
+    if (state.drawn) {
+      view.drawn = state.turn === seat || over ? state.drawn : HIDDEN;
+    }
+
+    if (state.race) {
+      view.race = {
+        wv: state.race.wv,
+        card: state.race.card,
+        startedAt: state.race.startedAt || null,
+      };
+    }
+
+    if (state.effect) {
+      view.effect = {
+        kind: state.effect.kind,
+        step: state.effect.step,
+        mode: state.effect.mode,
+      };
+    }
+
+    if (state.peeked && state.peeked.player === seat) {
+      view.peeked = {
+        owner: state.peeked.owner === seat ? 0 : 1,
+        index: state.peeked.index,
+        card: state.peeked.card,
+      };
+    }
+
+    if (state.givePending) {
+      view.givePending = {
+        from: state.givePending.from === seat ? 0 : 1,
+        to: state.givePending.to === seat ? 0 : 1,
+      };
+    }
+
+    // At reveal the whole table is public, draw pile included (the Rat's value
+    // depends on the top card, so both seats need to see it).
+    if (over) {
+      view.draw = state.draw.slice();
+    }
+
+    if (over && state.result) {
+      view.result = {
+        scores: [state.result.scores[seat], state.result.scores[other]],
+        counts: [state.result.counts[seat], state.result.counts[other]],
+        winner:
+          state.result.winner == null
+            ? null
+            : state.result.winner === seat
+            ? 0
+            : 1,
+        tiebreak: state.result.tiebreak,
+      };
+    }
+
+    return view;
+  }
+
   /* ------------------------------ bot ------------------------------ */
 
   var BOT = {
@@ -747,9 +905,13 @@
 
   return {
     KINDS: KINDS,
+    RACE_MS: RACE_MS,
     buildDeck: buildDeck,
     create: create,
     openingPeek: openingPeek,
+    openingPeekAs: openingPeekAs,
+    viewFor: viewFor,
+    raceExpire: raceExpire,
     clone: clone,
     cid: cid,
     cardName: cardName,

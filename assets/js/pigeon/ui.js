@@ -15,9 +15,11 @@
     { key: "hard", label: "Hard", title: "Fast hands, sharp memory" },
   ];
 
-  var RACE_MS = 3200;
+  var RACE_MS = E.RACE_MS || 3200;
 
   var game = null;
+  var online = null;
+  var onlineRevealTimer = null;
   var busy = false;
   var raceTimer = null;
   var botTimer = null;
@@ -36,6 +38,10 @@
   var el = {
     record: document.getElementById("record"),
     difficulty: document.getElementById("difficulty"),
+    onlineBtn: document.getElementById("online-btn"),
+    room: document.getElementById("online-room"),
+    roomCode: document.getElementById("online-code"),
+    onlineLeave: document.getElementById("online-leave"),
     botSeat: document.getElementById("bot-seat"),
     youSeat: document.getElementById("you-seat"),
     botScene: document.getElementById("bot-scene"),
@@ -60,6 +66,8 @@
 
   /* ----------------------------- small helpers ----------------------------- */
 
+  el.recordBox = el.record.closest(".pg-record");
+
   function clearTimers() {
     if (raceTimer) clearTimeout(raceTimer);
     if (botTimer) clearTimeout(botTimer);
@@ -80,6 +88,7 @@
 
   function cardLabel(card) {
     if (!card) return "?";
+    if (card.hidden) return "Face-down card";
     if (card.kind === "witness") return "Witness " + card.wv;
     if (card.kind === "meatball") return "Meatball";
     if (card.kind === "rat") return "Rat";
@@ -152,9 +161,10 @@
   function isPowerCard(card) {
     return (
       !!card &&
-      card.kind !== "witness" &&
-      card.kind !== "meatball" &&
-      card.kind !== "rat"
+      (card.kind === "kingpin" ||
+        card.kind === "pigeon" ||
+        card.kind === "vendetta" ||
+        card.kind === "bamboozle")
     );
   }
 
@@ -177,6 +187,7 @@
 
   function pointsOf(card) {
     if (!card) return 0;
+    if (card.hidden) return 0;
     if (card.kind === "rat") return "?";
     if (card.kind === "witness") return card.wv;
     if (card.kind === "meatball") return 0;
@@ -236,9 +247,12 @@
   function cardEl(card, opts) {
     opts = opts || {};
     var faceDown = opts.faceDown === true;
-    var isPower = card.kind !== "witness" && card.kind !== "meatball" && card.kind !== "rat";
+    var hidden = !!card.hidden;
+    var isPower = isPowerCard(card);
     var action = isPower ? ACTION_FOR[card.kind] || tagOf(card).toUpperCase() : "";
-    var vertical = (card.kind === "witness" ? "Witness" : E.cardName(card)).toUpperCase();
+    var vertical = hidden
+      ? ""
+      : (card.kind === "witness" ? "Witness" : E.cardName(card)).toUpperCase();
 
     var cls = "pc";
     if (opts.size) cls += " pc--" + opts.size;
@@ -253,9 +267,10 @@
 
     var node = h("div", {
       class: cls,
-      "aria-label":
-        cardLabel(card) +
-        (card.kind === "rat" ? ", worth the top of the deck" : ", " + pointsOf(card) + " points"),
+      "aria-label": hidden
+        ? "Face-down card"
+        : cardLabel(card) +
+          (card.kind === "rat" ? ", worth the top of the deck" : ", " + pointsOf(card) + " points"),
     });
     if (opts.owner != null) node.dataset.owner = String(opts.owner);
     if (opts.index != null) node.dataset.index = String(opts.index);
@@ -272,26 +287,28 @@
     if (isPower) front.appendChild(h("span", { class: "pc__pt", text: String(pointsOf(card)) }));
     front.appendChild(h("span", { class: "pc__name", text: vertical }));
 
-    var face = h("div", { class: "pc__face" });
-    if (card.kind === "witness") {
-      face.appendChild(h("span", { class: "pc__rank", text: String(card.wv) }));
-    } else if (card.kind === "meatball") {
-      face.appendChild(h("span", { class: "pc__rank", text: "0" }));
-    } else if (card.kind === "rat") {
-      face.appendChild(
-        h("span", {
-          class: "pc__rank",
-          text: opts.ratValue != null ? String(opts.ratValue) : "?",
-        })
-      );
-    } else {
-      face.appendChild(h("span", { class: "pc__word", text: action }));
-      var glyph = h("span", { class: "pc__icon" });
-      glyph.appendChild(iconSvg(ICON_FOR[card.kind] || "peek"));
-      face.appendChild(glyph);
+    if (!hidden) {
+      var face = h("div", { class: "pc__face" });
+      if (card.kind === "witness") {
+        face.appendChild(h("span", { class: "pc__rank", text: String(card.wv) }));
+      } else if (card.kind === "meatball") {
+        face.appendChild(h("span", { class: "pc__rank", text: "0" }));
+      } else if (card.kind === "rat") {
+        face.appendChild(
+          h("span", {
+            class: "pc__rank",
+            text: opts.ratValue != null ? String(opts.ratValue) : "?",
+          })
+        );
+      } else {
+        face.appendChild(h("span", { class: "pc__word", text: action }));
+        var glyph = h("span", { class: "pc__icon" });
+        glyph.appendChild(iconSvg(ICON_FOR[card.kind] || "peek"));
+        face.appendChild(glyph);
+      }
+      front.appendChild(face);
+      front.appendChild(h("span", { class: "pc__stripes" }));
     }
-    front.appendChild(face);
-    front.appendChild(h("span", { class: "pc__stripes" }));
 
     inner.appendChild(back);
     inner.appendChild(front);
@@ -313,9 +330,13 @@
 
   function sceneClickable(owner) {
     if (!game) return false;
+    if (online && online.actionPending) return false;
+    if ((game.openingLeft || 0) > 0 || (game.openingOpponentLeft || 0) > 0) return false;
     if (game.phase === "race") return true;
     if (busy) return false;
-    if (game.phase === "give") return owner === 0;
+    if (game.phase === "give") {
+      return !!(game.givePending && game.givePending.from === 0) && owner === 0;
+    }
     if (game.phase === "swap" && game.turn === 0) return owner === 0 && pickMode;
     if (game.phase === "effect" && game.turn === 0 && game.effect) {
       var k = game.effect.kind;
@@ -337,7 +358,16 @@
       var isReveal = reveal && reveal.owner === owner && reveal.index === index;
       var shown = revealAll || isReveal;
       var flipIn = false;
-      if (shown) {
+      if (online) {
+        // online views are rebuilt on every poll, so track faces by identity
+        var key = owner + ":" + index + ":" + (entry.card.hidden ? "h" : E.cid(entry.card));
+        if (shown) {
+          flipIn = !online.shown[key];
+          online.shown[key] = true;
+        } else {
+          delete online.shown[key];
+        }
+      } else if (shown) {
         flipIn = !shownEntries.has(entry);
         shownEntries.add(entry);
       } else {
@@ -420,8 +450,16 @@
       }
       live = true;
     } else if (game.phase === "give") {
-      text = "MATCHED — HAND OVER A CARD";
+      text =
+        game.givePending && game.givePending.from !== 0
+          ? "PIGEON — HANDING OVER A CARD"
+          : "MATCHED — HAND OVER A CARD";
       live = true;
+    } else if (
+      (game.openingLeft || 0) > 0 ||
+      (game.openingOpponentLeft || 0) > 0
+    ) {
+      // the opening look modal and hint own this moment
     } else if (game.phase === "effect" && game.turn === 0) {
       var eff = game.effect;
       if (eff.kind === "kingpin") text = "KINGPIN — ELIMINATE OR PLANT";
@@ -442,7 +480,10 @@
   function paintPiles() {
     el.drawCount.textContent = String(game.draw.length);
 
-    var canDraw = game.phase === "draw" && game.turn === 0 && game.draw.length > 0;
+    var opening =
+      (game.openingLeft || 0) > 0 || (game.openingOpponentLeft || 0) > 0;
+    var canDraw =
+      !opening && game.phase === "draw" && game.turn === 0 && game.draw.length > 0;
     el.drawBtn.disabled = !canDraw;
     el.drawBtn.classList.toggle("is-live", canDraw);
 
@@ -463,7 +504,8 @@
       el.play.appendChild(h("div", { class: "pg-play__empty", text: "empty" }));
     }
 
-    var takeable = game.phase === "draw" && game.turn === 0 && E.canTakeFromPlay(game);
+    var takeable =
+      !opening && game.phase === "draw" && game.turn === 0 && E.canTakeFromPlay(game);
     el.takeBtn.disabled = !takeable;
     el.takeBtn.classList.toggle("is-live", takeable);
   }
@@ -610,16 +652,57 @@
 
     if (game.phase === "over") {
       hint.textContent = "The scenes are open. Lowest total takes it.";
-      addBtn("Deal again", { primary: true, onClick: newGame });
+      if (online) {
+        addBtn("Deal again", {
+          primary: true,
+          onClick: function () {
+            onlineSend({ type: "rematch" });
+          },
+        });
+      } else {
+        addBtn("Deal again", { primary: true, onClick: newGame });
+      }
       return;
     }
 
-    if (game.turn === 1 && game.phase !== "race") {
+    if ((game.openingLeft || 0) > 0 || (game.openingOpponentLeft || 0) > 0) {
+      hint.innerHTML =
+        (game.openingLeft || 0) > 0
+          ? "Choose your <strong>two</strong> opening looks to begin."
+          : "Your looks are locked in. Waiting for the Pigeon to choose two\u2026";
+      return;
+    }
+
+    if (game.phase === "race") {
+      hint.innerHTML =
+        "A witness hit the pile \u2014 slap the matching number from <strong>either</strong> scene before the window closes.";
+      var raceBar = h("div", { class: "pg-racebar" }, h("i", {}));
+      var raceFill = raceBar.firstChild;
+      raceFill.style.animationDuration = RACE_MS + "ms";
+      if (online && game.race && game.race.startedAt != null) {
+        var elapsed = Math.max(0, Math.min(RACE_MS, Date.now() - game.race.startedAt));
+        raceFill.style.animationDelay = "-" + elapsed + "ms";
+      }
+      el.actions.appendChild(raceBar);
+      return;
+    }
+
+    if (game.phase === "give") {
+      if (game.givePending && game.givePending.from !== 0) {
+        hint.innerHTML = "The Pigeon is handing one of its cards over\u2026";
+      } else {
+        hint.innerHTML =
+          "You took it off their pile. Click one of <strong>your</strong> cards to hand over.";
+      }
+      return;
+    }
+
+    if (game.turn === 1) {
       var dots = h("span", { class: "pg-thinking", "aria-hidden": "true" });
       dots.appendChild(h("i", {}));
       dots.appendChild(h("i", {}));
       dots.appendChild(h("i", {}));
-      var line = h("span", { text: botNote || "Thinking" });
+      var line = h("span", { text: online ? "Waiting for the Pigeon" : botNote || "Thinking" });
       line.appendChild(dots);
       el.actions.appendChild(
         h(
@@ -631,18 +714,6 @@
           line
         )
       );
-      return;
-    }
-
-    if (game.phase === "race") {
-      hint.innerHTML =
-        "A witness hit the pile \u2014 slap the matching number from <strong>either</strong> scene before the window closes.";
-      el.actions.appendChild(h("div", { class: "pg-racebar" }, h("i", {})));
-      return;
-    }
-
-    if (game.phase === "give") {
-      hint.innerHTML = "You took it off their pile. Click one of <strong>your</strong> cards to hand over.";
       return;
     }
 
@@ -862,7 +933,7 @@
         : game.players[1].scene.length +
           " card" +
           (game.players[1].scene.length === 1 ? "" : "s") +
-          (game.turn === 1 ? " \u00b7 thinking" : "");
+          (game.turn === 1 ? (online ? " \u00b7 their move" : " \u00b7 thinking") : "");
 
     var youState =
       game.phase === "over"
@@ -1162,6 +1233,10 @@
 
   function finishEffect() {
     if (busy || !game || game.phase !== "effect") return;
+    if (online) {
+      onlineSend({ type: "effectEnd" });
+      return;
+    }
     kingpinMode = null;
     selection = null;
     E.effectEnd(game);
@@ -1171,13 +1246,21 @@
 
   function skipToSwap() {
     if (busy || !game || game.phase !== "effect" || !game.effect) return;
+    if (online) {
+      onlineSend({ type: "effectPeekDone" });
+      return;
+    }
     E.effectPeekDone(game);
     selection = null;
     render();
   }
 
   function plantOnPigeon() {
-    if (!game || game.phase !== "effect" || !game.effect || game.effect.kind !== "kingpin") return;
+    if (busy || !game || game.phase !== "effect" || !game.effect || game.effect.kind !== "kingpin") return;
+    if (online) {
+      onlineSend({ type: "plant" });
+      return;
+    }
     var drawRect = rectOf("#draw-btn .pc");
     var before = game.players[1].scene.length;
     var drop = E.kingpinDrop(game, 1);
@@ -1193,6 +1276,12 @@
   function doDraw(from) {
     if (busy || !game) return;
     if (game.phase !== "draw" || game.turn !== 0) return;
+
+    if (online) {
+      pickMode = false;
+      onlineSend({ type: "draw", from: from === "play" ? "play" : "draw" });
+      return;
+    }
 
     var fromRect = from === "play" ? playTopRect() : rectOf("#draw-btn .pc");
     var res = E.draw(game, from);
@@ -1252,6 +1341,12 @@
     if (!pickMode && !force) return;
     if (!game.players[0].scene[index] || !game.drawn) return;
 
+    if (online) {
+      pickMode = false;
+      onlineSend({ type: "swap", index: index });
+      return;
+    }
+
     var slotRect = sceneRect(0, index);
     var slotCard = game.players[0].scene[index].card;
     var drawnCard = game.drawn;
@@ -1277,6 +1372,12 @@
     if (!card) return;
     if (isPowerCard(card) && !powerUsable(card)) {
       toast("No legal target for " + cardLabel(card) + " \u2014 keep it instead.");
+      return;
+    }
+
+    if (online) {
+      pickMode = false;
+      onlineSend({ type: "discard" });
       return;
     }
 
@@ -1345,6 +1446,10 @@
     }
 
     if (game.phase === "give" && game.givePending && game.givePending.from === 0 && owner === 0) {
+      if (online) {
+        onlineSend({ type: "give", index: index });
+        return;
+      }
       var node = cardNode(0, index);
       var fromRect = node ? node.getBoundingClientRect() : null;
       var card = game.players[0].scene[index].card;
@@ -1365,6 +1470,38 @@
   function effectClick(owner, index) {
     var eff = game.effect;
     if (!eff) return;
+
+    if (online) {
+      if (eff.kind === "kingpin") {
+        if (kingpinMode !== "eliminate" || owner !== 0) return;
+        kingpinMode = null;
+        onlineSend({ type: "eliminate", index: index });
+        return;
+      }
+      if (eff.kind === "peek" || (eff.kind === "vendetta" && eff.step === "peek")) {
+        onlineSend({ type: "peek", owner: owner, index: index });
+        return;
+      }
+      if (!selection) {
+        selection = [{ owner: owner, index: index }];
+        render();
+        return;
+      }
+      if (selection[0].owner === owner && selection[0].index === index) {
+        selection = null;
+        render();
+        return;
+      }
+      var firstPick = selection[0];
+      selection = null;
+      render();
+      onlineSend({
+        type: "effectSwap",
+        a: { owner: firstPick.owner, index: firstPick.index },
+        b: { owner: owner, index: index },
+      });
+      return;
+    }
 
     if (eff.kind === "kingpin") {
       if (kingpinMode !== "eliminate" || owner !== 0) return;
@@ -1455,6 +1592,10 @@
 
   function doKnock() {
     if (busy || !game || game.phase !== "draw" || game.turn !== 0) return;
+    if (online) {
+      onlineSend({ type: "knock" });
+      return;
+    }
     E.knock(game);
     toast("You knock. One last turn each.");
     if (game.phase === "over") {
@@ -1501,6 +1642,11 @@
 
   function humanSlam(owner, index) {
     if (!game || game.phase !== "race") return;
+    if (online) {
+      if (busy || online.actionPending) return;
+      onlineSend({ type: "slam", owner: owner, index: index });
+      return;
+    }
     clearTimers();
 
     var node = cardNode(owner, index);
@@ -1856,6 +2002,713 @@
     scheduleAdvance(1050);
   }
 
+  /* -------------------------------- online -------------------------------- */
+
+  var ONLINE_KEY = "pigeon.online";
+
+  function apiPost(payload) {
+    if (location.protocol === "file:") {
+      var offline = new Error("Online play works on the live site.");
+      offline.code = "offline";
+      return Promise.reject(offline);
+    }
+    return fetch("/api/pigeon", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+      cache: "no-store",
+    }).then(function (res) {
+      return res
+        .json()
+        .catch(function () {
+          return {};
+        })
+        .then(function (body) {
+          if (!res.ok || (body && body.error)) {
+            var err = new Error(
+              (body && body.message) || "The table didn't answer."
+            );
+            err.code = body && body.error;
+            throw err;
+          }
+          return body;
+        });
+    });
+  }
+
+  function onlineError(err) {
+    var code = err && err.code;
+    if (code === "not-found") return "No table with that code.";
+    if (code === "full") return "That table already has two players.";
+    if (code === "bad-code") return "Enter the four-digit code.";
+    if (code === "bad-token") return "That room session has expired.";
+    if (code === "busy") return "The table is busy \u2014 try again.";
+    if (code === "opening") return "Finish your two looks first.";
+    if (code === "not-your-turn") return "It's the Pigeon's turn.";
+    if (code === "race-over") return "Too slow \u2014 the race is over.";
+    if (code === "offline") return "Online play works on the live site.";
+    return (err && err.message) || "Couldn't reach the table.";
+  }
+
+  function rememberOnline(info) {
+    try {
+      sessionStorage.setItem(
+        ONLINE_KEY,
+        JSON.stringify({ code: info.code, token: info.token, seat: info.seat })
+      );
+    } catch (err) {
+      /* a private window may refuse session storage */
+    }
+  }
+
+  function forgetOnline() {
+    try {
+      sessionStorage.removeItem(ONLINE_KEY);
+    } catch (err) {}
+  }
+
+  function beginOnline(info) {
+    clearTimers();
+    if (onlineRevealTimer) {
+      clearTimeout(onlineRevealTimer);
+      onlineRevealTimer = null;
+    }
+    document.querySelectorAll(".pg-peek, .modal").forEach(function (node) {
+      node.remove();
+    });
+
+    online = {
+      code: info.code,
+      token: info.token,
+      seat: info.seat || 0,
+      version: info.version || 0,
+      waiting: info.waiting !== false,
+      pollTimer: null,
+      actionPending: false,
+      openingSeen: false,
+      openingOpen: false,
+      shown: {},
+    };
+    rememberOnline(online);
+
+    el.difficulty.hidden = true;
+    el.recordBox.hidden = true;
+    el.onlineBtn.hidden = true;
+    el.room.hidden = false;
+    el.roomCode.textContent = online.code;
+    document.body.classList.add("is-online");
+
+    game = null;
+    reveal = null;
+    selection = null;
+    kingpinMode = null;
+    pickMode = false;
+    busy = false;
+    botNote = "";
+    settled = false;
+    dealPending = false;
+    drawFlight = null;
+    shownEntries = new WeakSet();
+    el.actions.innerHTML = "";
+    el.actions.appendChild(
+      h("div", { class: "pg-hint", text: "Connecting to the table\u2026" })
+    );
+    schedulePoll(250);
+  }
+
+  function leaveOnline(reason) {
+    if (!online) return;
+    clearPoll();
+    if (onlineRevealTimer) {
+      clearTimeout(onlineRevealTimer);
+      onlineRevealTimer = null;
+    }
+    if (resultTimer) {
+      clearTimeout(resultTimer);
+      resultTimer = null;
+    }
+    forgetOnline();
+    online = null;
+
+    document
+      .querySelectorAll(".pg-peek, .modal, #online-modal, #online-opening")
+      .forEach(function (node) {
+        node.remove();
+      });
+    el.difficulty.hidden = false;
+    el.recordBox.hidden = false;
+    el.onlineBtn.hidden = false;
+    el.room.hidden = true;
+    document.body.classList.remove("is-online");
+
+    reveal = null;
+    selection = null;
+    kingpinMode = null;
+    pickMode = false;
+    busy = false;
+    settled = false;
+    botNote = "";
+    if (reason) toast(reason);
+  }
+
+  function endOnline(reason) {
+    leaveOnline(reason);
+    newGame();
+  }
+
+  function clearPoll() {
+    if (online && online.pollTimer) {
+      clearTimeout(online.pollTimer);
+      online.pollTimer = null;
+    }
+  }
+
+  function schedulePoll(ms) {
+    if (!online) return;
+    clearPoll();
+    online.pollTimer = setTimeout(pollOnline, ms);
+  }
+
+  function onlinePollDelay() {
+    if (!game) return 700;
+    if (game.phase === "race") return 180;
+    if ((game.openingLeft || 0) > 0) return 700;
+    if ((game.openingOpponentLeft || 0) > 0) return 550;
+    if (game.phase === "over") return 2000;
+    if (game.turn === 1) return 420;
+    return 1500;
+  }
+
+  function pollOnline() {
+    if (!online) return;
+    online.pollTimer = null;
+    var session = online;
+    apiPost({ op: "state", code: session.code, token: session.token })
+      .then(function (res) {
+        if (!online || online !== session) return;
+        applyOnlineResponse(res);
+        schedulePoll(onlinePollDelay());
+      })
+      .catch(function (err) {
+        if (!online || online !== session) return;
+        if (err.code === "not-found" || err.code === "bad-token") {
+          endOnline("That room has closed.");
+          return;
+        }
+        schedulePoll(1200);
+      });
+  }
+
+  function onlineSend(action) {
+    if (!online || online.actionPending) return;
+    var session = online;
+    session.actionPending = true;
+    busy = true;
+    render();
+    apiPost({
+      op: "action",
+      code: session.code,
+      token: session.token,
+      action: action,
+    })
+      .then(function (res) {
+        if (!online || online !== session) return;
+        session.actionPending = false;
+        applyOnlineResponse(res);
+      })
+      .catch(function (err) {
+        if (!online || online !== session) return;
+        session.actionPending = false;
+        busy = false;
+        if (err.code === "not-found" || err.code === "bad-token") {
+          endOnline("That room has closed.");
+          return;
+        }
+        toast(onlineError(err));
+        render();
+      });
+  }
+
+  function applyOnlineResponse(res, meta) {
+    if (!online || !res) return;
+    if (res.status === "waiting") {
+      online.waiting = true;
+      if (!document.querySelector("#online-modal")) showWaiting(online.code);
+      return;
+    }
+    online.waiting = false;
+    if (typeof res.version === "number") {
+      if (res.version < online.version) return;
+      online.version = res.version;
+    }
+    closeOnlineModal();
+    if (res.view) applyOnlineView(res.view, meta || res.meta || null);
+  }
+
+  function applyOnlineView(view, meta) {
+    if (!online || !view) return;
+    var prev = game;
+    var prevPhase = prev && prev.phase;
+    game = view;
+
+    if (prevPhase === "over" && view.phase !== "over") {
+      settled = false;
+      online.openingSeen = false;
+      online.openingOpen = false;
+      online.shown = {};
+      shownEntries = new WeakSet();
+      if (resultTimer) {
+        clearTimeout(resultTimer);
+        resultTimer = null;
+      }
+      document.querySelectorAll(".modal").forEach(function (node) {
+        node.remove();
+      });
+    }
+
+    if (
+      !online.openingSeen &&
+      view.phase !== "over" &&
+      (view.openingLeft || 0) > 0
+    ) {
+      online.openingSeen = true;
+      online.openingOpen = true;
+    }
+
+    if (view.phase !== "swap" || view.turn !== 0 || !view.drawn) pickMode = false;
+    if (view.phase !== "effect") {
+      selection = null;
+      kingpinMode = null;
+    } else if (
+      prev &&
+      prev.effect &&
+      view.effect &&
+      (prev.effect.kind !== view.effect.kind || prev.effect.step !== view.effect.step)
+    ) {
+      selection = null;
+      if (view.effect.kind !== "kingpin") kingpinMode = null;
+    }
+
+    presentOnline(meta, prev, view);
+    busy = online.actionPending || !!reveal;
+    render();
+    syncOnlineOpening();
+
+    if (view.phase === "over") finishGame();
+  }
+
+  function presentOnline(meta, prev, view) {
+    if (!meta) {
+      if (prev && prev.phase === "race" && view.phase !== "race") {
+        var last = view.log && view.log.length ? view.log[view.log.length - 1].text : "";
+        if (!/Matched|Slapped/.test(last)) {
+          toast("Nobody slapped it. The witness stays on the pile.");
+        }
+      }
+      return;
+    }
+
+    if (meta.action === "draw") {
+      if (view.turn === 0 && view.drawn && !view.drawn.hidden) {
+        drawFlight = { card: view.drawn, from: null };
+        setTimeout(function () {
+          if (drawFlight && drawFlight.card === view.drawn) drawFlight = null;
+        }, 600);
+        if (meta.card) toast("You drew " + cardLabel(meta.card) + ".");
+      }
+      return;
+    }
+    if (meta.action === "discard") {
+      if (meta.event === "rat") {
+        toast("The Rat runs straight home \u2014 it's in your scene now.");
+      } else if (meta.event === "effect" && meta.card) {
+        toast("You played " + cardLabel(meta.card) + ".");
+      }
+      return;
+    }
+    if (meta.action === "swap") {
+      if (meta.event === "dead" && meta.card) {
+        toast(cardLabel(meta.card) + " is a dead card on the pile \u2014 no action.");
+      } else if (meta.event === "rat" && meta.card) {
+        toast("The Rat runs home \u2014 you keep " + cardLabel(meta.card) + ".");
+      }
+      return;
+    }
+    if (meta.action === "slam") {
+      if (meta.event === "wrong") {
+        toast(
+          meta.penalty
+            ? "Wrong card \u2014 penalty card added to your scene."
+            : "Wrong card \u2014 the draw pile is empty, so no penalty card."
+        );
+      } else if (meta.event === "give") {
+        toast("Matched! Hand one of yours to the Pigeon.");
+      } else {
+        toast("Matched.");
+      }
+      return;
+    }
+    if (meta.action === "give") {
+      toast("Card handed over.");
+      return;
+    }
+    if (meta.action === "peek") {
+      reveal = { owner: meta.owner, index: meta.index };
+      busy = true;
+      toast("You peeked at " + cardLabel(meta.card) + ".");
+      if (onlineRevealTimer) clearTimeout(onlineRevealTimer);
+      onlineRevealTimer = setTimeout(function () {
+        onlineRevealTimer = null;
+        reveal = null;
+        busy = false;
+        if (online) onlineSend({ type: "effectPeekDone" });
+      }, 1400);
+      return;
+    }
+    if (meta.action === "effectSwap") {
+      toast("Two cards change places.");
+      return;
+    }
+    if (meta.action === "eliminate") {
+      toast("Eliminated" + (meta.card ? " " + cardLabel(meta.card) : "") + ".");
+      return;
+    }
+    if (meta.action === "plant") {
+      toast("A card lands face down in the Pigeon's scene.");
+      return;
+    }
+    if (meta.action === "knock") {
+      toast("You knock. One last turn each.");
+    }
+  }
+
+  function onlineOpeningNode() {
+    return document.getElementById("online-opening");
+  }
+
+  function syncOnlineOpening() {
+    if (!online || !game) return;
+    if (game.phase === "over") {
+      var stale = onlineOpeningNode();
+      if (stale) stale.remove();
+      online.openingOpen = false;
+      return;
+    }
+    if (!online.openingOpen) return;
+    renderOnlineOpening();
+  }
+
+  function renderOnlineOpening() {
+    var existing = onlineOpeningNode();
+    if (existing) existing.remove();
+    if (!online || !game) return;
+
+    var left = game.openingLeft || 0;
+    var oppLeft = game.openingOpponentLeft || 0;
+    var wrap = h("div", { class: "pg-peek", id: "online-opening" });
+    var card = h("div", { class: "pg-peek__card" });
+    card.appendChild(
+      h("h2", { text: left > 0 ? "Choose two looks" : "Looks locked in" })
+    );
+    card.appendChild(
+      h("p", {
+        text:
+          left > 0
+            ? "Four cards, face down. Flip any two to memorise them \u2014 your opponent is choosing at the same time."
+            : "Both of your looks are spent. The cards you saw stay face up here until you start.",
+      })
+    );
+
+    var grid = h("div", { class: "pg-peek__grid" });
+    game.players[0].scene.forEach(function (entry, index) {
+      var seen = !!entry.known[0];
+      var node = cardEl(entry.card, {
+        faceDown: !seen,
+        flipIn: seen,
+        flipDelay: 30 + index * 40,
+        clickable: !seen && left > 0,
+        owner: 0,
+        index: index,
+        zone: "opening",
+        onClick: function () {
+          if (!online || online.actionPending || (game.openingLeft || 0) <= 0) return;
+          onlineSend({ type: "openingPeek", index: index });
+        },
+      });
+      grid.appendChild(node);
+    });
+
+    var countText;
+    if (left > 0) {
+      countText = left + " look" + (left === 1 ? "" : "s") + " left";
+    } else if (oppLeft > 0) {
+      countText = "Waiting for the Pigeon to choose\u2026";
+    } else {
+      countText = "Two looks locked in";
+    }
+    var count = h("div", {
+      class: "pg-peek__count" + (left === 0 ? " is-done" : ""),
+      text: countText,
+    });
+
+    var acts = h("div", { class: "pg-peek__actions" });
+    var start = h("button", {
+      class: "btn btn--primary",
+      type: "button",
+      text: "Start the table",
+    });
+    start.disabled = left > 0;
+    start.addEventListener("click", function () {
+      if (!online || (game.openingLeft || 0) > 0) return;
+      online.openingOpen = false;
+      var node = onlineOpeningNode();
+      if (node) node.remove();
+      render();
+    });
+    acts.appendChild(start);
+
+    card.appendChild(grid);
+    card.appendChild(count);
+    card.appendChild(acts);
+    card.appendChild(
+      h("div", {
+        class: "pg-peek__hint",
+        text:
+          left > 0
+            ? "Click a face-down card to spend a look \u2014 you can't take it back."
+            : "The Pigeon takes its looks too \u2014 the table starts when you're ready.",
+      })
+    );
+    wrap.appendChild(card);
+    document.body.appendChild(wrap);
+  }
+
+  function removeOnlineModal() {
+    var node = document.getElementById("online-modal");
+    if (node) node.remove();
+  }
+
+  function closeOnlineModal() {
+    removeOnlineModal();
+  }
+
+  function copyCode(code, button) {
+    function done() {
+      if (!button || !button.isConnected) return;
+      var label = button.textContent;
+      button.textContent = "Copied";
+      setTimeout(function () {
+        if (button.isConnected) button.textContent = label;
+      }, 1500);
+    }
+    function fallback() {
+      var area = h("textarea", { class: "pg-copy-fallback" });
+      area.value = code;
+      document.body.appendChild(area);
+      area.select();
+      try {
+        document.execCommand("copy");
+      } catch (err) {}
+      area.remove();
+      done();
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(code).then(done).catch(fallback);
+    } else {
+      fallback();
+    }
+  }
+
+  function showWaiting(code) {
+    removeOnlineModal();
+    var wrap = h("div", { class: "modal pg-online", id: "online-modal" });
+    var card = h("div", { class: "modal__card pg-online__card" });
+    card.appendChild(h("h2", { text: "Room ready" }));
+    card.appendChild(
+      h("p", {
+        text:
+          "Share this four-digit code with a friend. The table deals the moment they join.",
+      })
+    );
+
+    var digits = h("div", { class: "pg-waiting__code", "aria-label": "Room code " + code });
+    code.split("").forEach(function (digit) {
+      digits.appendChild(h("span", { text: digit }));
+    });
+    card.appendChild(digits);
+
+    var status = h("div", { class: "pg-waiting__status" });
+    status.appendChild(h("span", { text: "Waiting for the Pigeon to join" }));
+    var dots = h("span", { class: "pg-thinking", "aria-hidden": "true" });
+    dots.appendChild(h("i", {}));
+    dots.appendChild(h("i", {}));
+    dots.appendChild(h("i", {}));
+    status.appendChild(dots);
+    card.appendChild(status);
+
+    var acts = h("div", { class: "pg-online__actions" });
+    var copy = h("button", { class: "btn btn--primary", type: "button", text: "Copy code" });
+    copy.addEventListener("click", function () {
+      copyCode(code, copy);
+    });
+    var cancel = h("button", { class: "btn btn--ghost", type: "button", text: "Close room" });
+    cancel.addEventListener("click", closeOnlineRoom);
+    acts.appendChild(copy);
+    acts.appendChild(cancel);
+    card.appendChild(acts);
+
+    wrap.appendChild(card);
+    document.body.appendChild(wrap);
+  }
+
+  function showOnlineMenu() {
+    removeOnlineModal();
+    var wrap = h("div", { class: "modal pg-online", id: "online-modal" });
+    var card = h("div", { class: "modal__card pg-online__card" });
+    card.appendChild(h("h2", { text: "Play a friend" }));
+    card.appendChild(
+      h("p", {
+        text:
+          "Create a room and share the four-digit code, or join with a code someone sent you.",
+      })
+    );
+
+    var err = h("div", { class: "pg-online__error", role: "alert" });
+    var create = h("button", {
+      class: "btn btn--primary pg-online__create",
+      type: "button",
+      text: "Create a room",
+    });
+    var input = h("input", {
+      class: "pg-online__input",
+      type: "text",
+      inputmode: "numeric",
+      pattern: "[0-9]*",
+      maxlength: "4",
+      placeholder: "0000",
+      autocomplete: "off",
+      "aria-label": "Four-digit room code",
+    });
+    input.addEventListener("input", function () {
+      var clean = input.value.replace(/[^0-9]/g, "").slice(0, 4);
+      if (input.value !== clean) input.value = clean;
+    });
+    var join = h("button", { class: "btn btn--ghost", type: "button", text: "Join room" });
+    var row = h("div", { class: "pg-online__join" }, input, join);
+    var working = false;
+
+    create.addEventListener("click", function () {
+      if (working) return;
+      working = true;
+      create.disabled = true;
+      err.textContent = "";
+      apiPost({ op: "create" })
+        .then(function (res) {
+          if (!res || !res.code || !res.token) throw new Error("Couldn't open a room.");
+          removeOnlineModal();
+          beginOnline({
+            code: res.code,
+            token: res.token,
+            seat: 0,
+            version: res.version,
+            waiting: true,
+          });
+          showWaiting(res.code);
+        })
+        .catch(function (e) {
+          working = false;
+          create.disabled = false;
+          err.textContent = onlineError(e);
+        });
+    });
+
+    function joinRoom() {
+      var code = input.value.replace(/[^0-9]/g, "");
+      if (code.length !== 4) {
+        err.textContent = "Enter the four-digit code.";
+        input.focus();
+        return;
+      }
+      if (working) return;
+      working = true;
+      join.disabled = true;
+      err.textContent = "";
+      apiPost({ op: "join", code: code })
+        .then(function (res) {
+          if (!res || !res.token) throw new Error("Couldn't join that room.");
+          removeOnlineModal();
+          beginOnline({
+            code: res.code,
+            token: res.token,
+            seat: res.seat,
+            version: res.version,
+            waiting: false,
+          });
+          applyOnlineResponse(res);
+        })
+        .catch(function (e) {
+          working = false;
+          join.disabled = false;
+          err.textContent = onlineError(e);
+        });
+    }
+    join.addEventListener("click", joinRoom);
+    input.addEventListener("keydown", function (e) {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        joinRoom();
+      }
+    });
+
+    var cancel = h("button", {
+      class: "btn btn--ghost pg-online__cancel",
+      type: "button",
+      text: "Back to the Pigeon",
+    });
+    cancel.addEventListener("click", function () {
+      removeOnlineModal();
+    });
+
+    card.appendChild(create);
+    card.appendChild(h("div", { class: "pg-online__or", text: "or" }));
+    card.appendChild(row);
+    card.appendChild(err);
+    card.appendChild(cancel);
+    wrap.appendChild(card);
+    wrap.addEventListener("click", function (e) {
+      if (e.target === wrap) wrap.remove();
+    });
+    document.body.appendChild(wrap);
+    setTimeout(function () {
+      input.focus();
+    }, 60);
+  }
+
+  function restoreOnline() {
+    var raw = null;
+    try {
+      raw = sessionStorage.getItem(ONLINE_KEY);
+    } catch (err) {
+      raw = null;
+    }
+    if (!raw) return false;
+    var saved = null;
+    try {
+      saved = JSON.parse(raw);
+    } catch (err) {
+      return false;
+    }
+    if (!saved || !saved.code || !saved.token) return false;
+    beginOnline({
+      code: saved.code,
+      token: saved.token,
+      seat: saved.seat,
+      version: 0,
+      waiting: true,
+    });
+    return true;
+  }
+
   /* -------------------------------- results -------------------------------- */
 
   function finishGame() {
@@ -1867,19 +2720,22 @@
     clearTimers();
     busy = false;
 
-    var st = save.pigeon || (save.pigeon = {});
-    st.games = (st.games || 0) + 1;
-    if (game.result.winner === 0) {
-      st.wins = (st.wins || 0) + 1;
-      st.streak = (st.streak || 0) + 1;
-      if (!st.best || st.streak > st.best) st.best = st.streak;
-    } else if (game.result.winner === 1) {
-      st.losses = (st.losses || 0) + 1;
-      st.streak = 0;
-    } else {
-      st.ties = (st.ties || 0) + 1;
+    // online hands are between people: they don't touch the solo record
+    if (!online) {
+      var st = save.pigeon || (save.pigeon = {});
+      st.games = (st.games || 0) + 1;
+      if (game.result.winner === 0) {
+        st.wins = (st.wins || 0) + 1;
+        st.streak = (st.streak || 0) + 1;
+        if (!st.best || st.streak > st.best) st.best = st.streak;
+      } else if (game.result.winner === 1) {
+        st.losses = (st.losses || 0) + 1;
+        st.streak = 0;
+      } else {
+        st.ties = (st.ties || 0) + 1;
+      }
+      G.Storage.save(save);
     }
-    G.Storage.save(save);
 
     render();
     resultTimer = setTimeout(showResult, 760);
@@ -1919,7 +2775,8 @@
     var again = h("button", { class: "btn btn--primary", type: "button", text: "Deal again" });
     again.addEventListener("click", function () {
       wrap.remove();
-      newGame();
+      if (online) onlineSend({ type: "rematch" });
+      else newGame();
     });
     var close = h("button", { class: "btn btn--ghost", type: "button", text: "Look at the table" });
     close.addEventListener("click", function () {
@@ -2022,6 +2879,7 @@
   }
 
   function newGame() {
+    if (online) return;
     clearTimers();
     if (toastTimer) clearTimeout(toastTimer);
     document.querySelectorAll(".pg-peek, .modal").forEach(function (n) {
@@ -2051,6 +2909,7 @@
   /* -------------------------------- start-up -------------------------------- */
 
   G.UI.segmented(el.difficulty, TIERS, tier, function (key) {
+    if (online) return;
     tier = key;
     save.pigeon = save.pigeon || {};
     save.pigeon.difficulty = key;
@@ -2066,7 +2925,29 @@
     if (game && game.phase === "draw" && game.turn === 0 && E.canTakeFromPlay(game)) doDraw("play");
   });
 
-  el.newGame.addEventListener("click", newGame);
+  el.onlineBtn.addEventListener("click", function () {
+    if (location.protocol === "file:") {
+      toast("Online play works on the live site.");
+      return;
+    }
+    if (online) return;
+    showOnlineMenu();
+  });
 
-  newGame();
+  function closeOnlineRoom() {
+    if (!online) return;
+    var session = online;
+    leaveOnline();
+    apiPost({ op: "leave", code: session.code, token: session.token }).catch(function () {});
+    newGame();
+  }
+
+  el.onlineLeave.addEventListener("click", closeOnlineRoom);
+
+  el.newGame.addEventListener("click", function () {
+    if (online) closeOnlineRoom();
+    else newGame();
+  });
+
+  if (!restoreOnline()) newGame();
 })();
