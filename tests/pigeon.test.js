@@ -289,7 +289,7 @@ test("the rat bounces home and you keep the drawn card", () => {
   assert.equal(s.play.length, 0);
 });
 
-test("kingpin can eliminate one of your own cards", () => {
+test("kingpin removes the chosen card from your scene for good", () => {
   const s = fakeState();
   s.turn = 0;
   s.phase = "effect";
@@ -298,8 +298,9 @@ test("kingpin can eliminate one of your own cards", () => {
   s.draw = [witness(4)];
   const res = Engine.eliminate(s, 0, 0, 0);
   assert.equal(res.ok, true);
-  assert.equal(s.players[0].scene.length, 2); // one out, one replacement in
-  assert.equal(s.players[0].scene[1].card.kind, "witness");
+  assert.equal(s.players[0].scene.length, 1);
+  assert.equal(s.players[0].scene[0].card.wv, 1);
+  assert.equal(s.draw.length, 1); // the draw pile is untouched
 });
 
 test("kingpin can plant a card in the other scene", () => {

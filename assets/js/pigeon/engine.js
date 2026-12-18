@@ -501,16 +501,10 @@
     var scene = state.players[owner].scene;
     if (!scene[index]) return { ok: false, reason: "no-card" };
     var card = scene[index].card;
+    // The eliminated card leaves the table for good; it is not replaced.
     scene.splice(index, 1);
-    var replaced = null;
-    if (state.draw.length) {
-      replaced = state.draw.pop();
-      var e = entry(replaced);
-      if (owner === who) e.known[who] = true;
-      scene.push(e);
-    }
     log(state, who, "Eliminates a card with Kingpin.");
-    return { ok: true, card: card, replaced: replaced };
+    return { ok: true, card: card };
   }
 
   function kingpinDrop(state, to, index) {
@@ -839,7 +833,7 @@
     return true; // face cards are worth playing for their power
   }
 
-  // bot kingpin: plant a card on the human when it can, else dump its own worst
+  // bot kingpin: plant a card on the human when it can, else eliminate its own worst
   function botKingpinChoice(state, tier) {
     var prof = botProfile(tier);
     if (state.draw.length && prof.greedy > 0.55) return { mode: "drop", to: 0 };

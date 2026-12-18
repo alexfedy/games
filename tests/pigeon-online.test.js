@@ -69,7 +69,7 @@ function memoryStore() {
   };
 }
 
-function harness() {
+function harness(newGame) {
   var clock = 1000000;
   var tokens = 0;
   var store = memoryStore();
@@ -77,7 +77,7 @@ function harness() {
     now: function () {
       return clock;
     },
-    newGame: riggedGame,
+    newGame: newGame || riggedGame,
     newToken: function () {
       tokens += 1;
       return "token-" + tokens;
@@ -201,6 +201,53 @@ test("moves are gated until both seats spend their two opening looks", async fun
   assert.equal(state.body.view.openingLeft, 0);
   assert.equal(state.body.view.openingOpponentLeft, 0);
   assert.equal(state.body.view.phase, "draw");
+});
+
+test("kingpin elimination removes the chosen card without a replacement", async function () {
+  function kingpinGame() {
+    var state = riggedGame();
+    state.draw = [w(10), p("pigeon"), w(2), mb(), p("kingpin")];
+    return state;
+  }
+  var h = harness(kingpinGame);
+  var table = await openTable(h);
+  await opening(h, table);
+
+  var draw = await h.service.handle({
+    op: "action",
+    code: table.code,
+    token: table.host,
+    action: { type: "draw", from: "draw" },
+  });
+  assert.equal(draw.body.view.drawn.kind, "kingpin");
+
+  var use = await h.service.handle({
+    op: "action",
+    code: table.code,
+    token: table.host,
+    action: { type: "discard" },
+  });
+  assert.equal(use.body.view.phase, "effect");
+  assert.equal(use.body.view.effect.kind, "kingpin");
+  assert.equal(use.body.view.players[0].scene.length, 4);
+
+  // the host eliminates the witness 9 it saw in the opening looks
+  var elim = await h.service.handle({
+    op: "action",
+    code: table.code,
+    token: table.host,
+    action: { type: "eliminate", index: 0 },
+  });
+  assert.equal(elim.status, 200);
+  assert.equal(elim.body.meta.action, "eliminate");
+  assert.equal(elim.body.meta.card.wv, 9);
+  assert.equal(elim.body.view.players[0].scene.length, 3);
+  assert.equal(elim.body.view.players[0].scene[0].card.wv, 4); // the old slot 2 shifted down
+  assert.equal(elim.body.view.players[0].scene[0].known[0], true);
+  assert.equal(elim.body.view.players[0].scene[1].card.hidden, true);
+  assert.equal(elim.body.view.draw.length, 4); // nothing drawn in as a replacement
+  assert.equal(elim.body.view.turn, 1);
+  assert.equal(elim.body.view.phase, "draw");
 });
 
 test("a drawn witness opens a race; slapping across the table asks for a card", async function () {

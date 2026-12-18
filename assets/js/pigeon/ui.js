@@ -35,6 +35,7 @@
   var shownEntries = new WeakSet();
   var botNote = "";
   var startOpen = false;
+  var decision = { sig: null, node: null };
 
   var el = {
     record: document.getElementById("record"),
@@ -464,7 +465,12 @@
       // the opening look modal and hint own this moment
     } else if (game.phase === "effect" && game.turn === 0) {
       var eff = game.effect;
-      if (eff.kind === "kingpin") text = "KINGPIN — ELIMINATE OR PLANT";
+      if (eff.kind === "kingpin") {
+        text =
+          kingpinMode === "eliminate"
+            ? "KINGPIN — PICK A CARD TO ELIMINATE"
+            : "KINGPIN — ELIMINATE OR PLANT";
+      }
       else if (eff.kind === "peek") text = "STOOL PIGEON — PEEK AT ANY CARD";
       else if (eff.kind === "swap") text = "BAMBOOZLE — SWAP TWO CARDS";
       else if (eff.kind === "vendetta") text = "VENDETTA — PEEK, THEN SWAP";
@@ -754,58 +760,10 @@
         return;
       }
 
-      if (power) {
-        hint.innerHTML =
-          "You drew <strong>" +
-          cardLabel(drawn) +
-          "</strong> (" +
-          pointsOf(drawn) +
-          " pts). Use its <strong>" +
-          ACTION_FOR[drawn.kind] +
-          "</strong> action, or swap it into your scene to keep it.";
-        addBtn(USE_FOR[drawn.kind], {
-          primary: true,
-          disabled: !powerUsable(drawn),
-          title: powerUsable(drawn)
-            ? "Play the drawn power card for its action"
-            : "No legal target on the table \u2014 keep it as a value card",
-          onClick: useDrawnPower,
-        });
-        addBtn("Keep it", {
-          title: "Swap the drawn card into your scene",
-          onClick: enterPickMode,
-        });
-        return;
-      }
-
-      if (drawn.kind === "rat") {
-        hint.innerHTML =
-          "You drew the <strong>Rat</strong>. Swap it into your scene, or send it straight home — either way it lands in your scene. Swap out a Rat already in your scene and it runs back while you keep the new card.";
-        addBtn("Keep it", {
-          primary: true,
-          title: "Swap the drawn card into your scene",
-          onClick: enterPickMode,
-        });
-        addBtn("Send it home", {
-          title: "Put the Rat straight into your scene",
-          onClick: doDitch,
-        });
-        return;
-      }
-
-      hint.innerHTML =
-        "You drew <strong>" +
-        cardLabel(drawn) +
-        "</strong>. Drag it onto one of your cards to swap, or onto the play pile to ditch it.";
-      addBtn("Keep it", {
-        primary: true,
-        title: "Swap the drawn card into your scene",
-        onClick: enterPickMode,
-      });
-      addBtn("Ditch it", {
-        title: "Play the drawn card straight onto the pile",
-        onClick: doDitch,
-      });
+      // The question itself is a modal now, so leave the bar beneath the
+      // table quiet rather than repeating the same buttons behind it.
+      hint.textContent =
+        online && online.actionPending ? "Sending your choice\u2026" : "Choose in the pop-up.";
       return;
     }
 
@@ -836,6 +794,203 @@
     hint.textContent = game.phase === "end" ? "Resolving\u2026" : "\u2026";
   }
 
+  /* --------------------------- decision modals --------------------------- */
+
+  // The drawn-card question (use a power or keep it) and the Kingpin choice
+  // pop up as modals so the decision is impossible to miss on a phone. They
+  // are rebuilt only when the question itself changes, never on a plain
+  // repaint of the table underneath.
+  function currentDecision() {
+    if (!game || startOpen) return null;
+    if (online && (online.actionPending || online.openingOpen)) return null;
+
+    if (game.phase === "swap" && game.turn === 0 && game.drawn && !pickMode) {
+      var card = game.drawn;
+      var power = isPowerCard(card);
+      var usable = !power || powerUsable(card);
+      return {
+        kind: power ? "power" : "plain",
+        card: card,
+        usable: usable,
+        sig:
+          "draw:" +
+          game.round +
+          ":" +
+          (power ? "p" : "c") +
+          ":" +
+          E.cid(card) +
+          ":" +
+          (usable ? "1" : "0"),
+      };
+    }
+
+    if (
+      game.phase === "effect" &&
+      game.turn === 0 &&
+      game.effect &&
+      game.effect.kind === "kingpin" &&
+      kingpinMode !== "eliminate"
+    ) {
+      var canElim = game.players[0].scene.length > 0;
+      var canPlant = game.draw.length > 0;
+      return {
+        kind: "kingpin",
+        canElim: canElim,
+        canPlant: canPlant,
+        sig:
+          "kingpin:" +
+          game.round +
+          ":" +
+          (canElim ? "e" : "-") +
+          (canPlant ? "p" : "-"),
+      };
+    }
+    return null;
+  }
+
+  function syncDecision() {
+    if (decision.node && !decision.node.isConnected) {
+      decision.node = null;
+      decision.sig = null;
+    }
+    var info = currentDecision();
+    if (!info) {
+      if (decision.node) decision.node.remove();
+      decision.node = null;
+      decision.sig = null;
+      return;
+    }
+    if (decision.node && decision.sig === info.sig) return;
+    if (decision.node) decision.node.remove();
+    decision.sig = info.sig;
+    decision.node = buildDecision(info);
+    document.body.appendChild(decision.node);
+  }
+
+  function decisionBtn(label, primary, onClick, disabled) {
+    var b = h("button", {
+      class: "btn " + (primary ? "btn--primary" : "btn--ghost"),
+      type: "button",
+      text: label,
+    });
+    if (disabled) b.disabled = true;
+    b.addEventListener("click", onClick || function () {});
+    return b;
+  }
+
+  function keepDrawn() {
+    if (busy) return;
+    enterPickMode();
+  }
+
+  function ditchDrawn() {
+    if (busy) return;
+    doDitch();
+  }
+
+  function buildDecision(info) {
+    var wrap = h("div", {
+      class: "modal pg-choice",
+      id: "decision-modal",
+      role: "dialog",
+      "aria-modal": "true",
+    });
+    var card = h("div", { class: "modal__card pg-choice__card" });
+    var acts = h("div", { class: "pg-choice__actions" });
+
+    if (info.kind === "power" || info.kind === "plain") {
+      var art = h("div", { class: "pg-choice__art", "aria-hidden": "true" });
+      art.appendChild(cardEl(info.card, { faceDown: false, size: "lg" }));
+      card.appendChild(art);
+      card.appendChild(h("h2", { text: "You drew " + cardLabel(info.card) }));
+      var body = h("p");
+      if (info.kind === "power") {
+        var action = ACTION_FOR[info.card.kind];
+        if (info.usable) {
+          body.textContent =
+            "Play its " +
+            action +
+            " action now, or keep it as a " +
+            pointsOf(info.card) +
+            "-point card in your scene.";
+          acts.appendChild(
+            decisionBtn(USE_FOR[info.card.kind], true, function () {
+              if (busy) return;
+              useDrawnPower();
+            })
+          );
+          acts.appendChild(decisionBtn("Keep it", false, keepDrawn));
+        } else {
+          body.textContent =
+            "No legal target for its " +
+            action +
+            " action right now. Keep it as a " +
+            pointsOf(info.card) +
+            "-point card in your scene.";
+          acts.appendChild(decisionBtn("Keep it", true, keepDrawn));
+        }
+      } else if (info.card.kind === "rat") {
+        body.textContent =
+          "Swap it into your scene, or send it straight home \u2014 either way it lands in your scene.";
+        acts.appendChild(decisionBtn("Keep it", true, keepDrawn));
+        acts.appendChild(decisionBtn("Send it home", false, ditchDrawn));
+      } else {
+        body.textContent =
+          info.card.kind === "witness"
+            ? "Swap it into your scene, or ditch it onto the pile. A ditched witness can start a race."
+            : "Swap it into your scene, or ditch it onto the pile.";
+        acts.appendChild(decisionBtn("Keep it", true, keepDrawn));
+        acts.appendChild(decisionBtn("Ditch it", false, ditchDrawn));
+      }
+      card.appendChild(body);
+    } else {
+      card.appendChild(h("h2", { text: "Kingpin" }));
+      var kp = h("p");
+      if (!info.canElim && !info.canPlant) {
+        kp.textContent =
+          "Nothing on the table to eliminate or plant \u2014 the effect ends.";
+        acts.appendChild(
+          decisionBtn("Continue", true, function () {
+            if (busy) return;
+            finishEffect();
+          })
+        );
+      } else {
+        kp.textContent =
+          "Eliminate one of your own cards for good, or plant the top draw card face down on the Pigeon.";
+        acts.appendChild(
+          decisionBtn(
+            "Eliminate mine",
+            true,
+            function () {
+              if (busy) return;
+              kingpinMode = "eliminate";
+              render();
+              toast("Choose one of your own cards to eliminate.");
+            },
+            !info.canElim
+          )
+        );
+        acts.appendChild(
+          decisionBtn(
+            "Plant on Pigeon",
+            false,
+            function () {
+              if (busy) return;
+              plantOnPigeon();
+            },
+            !info.canPlant
+          )
+        );
+      }
+      card.appendChild(kp);
+    }
+
+    card.appendChild(acts);
+    wrap.appendChild(card);
+    return wrap;
+  }
+
   function paintEffectActions(hint) {
     var eff = game.effect;
     if (!eff) {
@@ -845,37 +1000,15 @@
     var total = faceDownTotal();
 
     if (eff.kind === "kingpin") {
-      var canElim = game.players[0].scene.length > 0;
-      var canPlant = game.draw.length > 0;
-
       if (kingpinMode === "eliminate") {
-        hint.innerHTML = canPlant
-          ? "Click one of your own cards to eliminate it. It is replaced from the top of the draw pile."
-          : "Click one of your own cards to eliminate it. The draw pile is empty, so nothing replaces it.";
+        hint.innerHTML = "Click one of your own cards to eliminate it for good.";
         addBtn("Cancel", { onClick: resetPick });
         return;
       }
 
-      if (!canElim && !canPlant) {
-        hint.innerHTML = "Kingpin has nothing to target — the effect ends.";
-        addBtn("Continue", { primary: true, onClick: finishEffect });
-        return;
-      }
-
-      hint.innerHTML =
-        "Kingpin: eliminate one of your <strong>own</strong> cards, or plant the top draw card face down on the Pigeon.";
-      addBtn("Eliminate mine", {
-        disabled: !canElim,
-        onClick: function () {
-          kingpinMode = "eliminate";
-          render();
-        },
-      });
-      addBtn("Plant on Pigeon", {
-        primary: true,
-        disabled: !canPlant,
-        onClick: plantOnPigeon,
-      });
+      // The eliminate-or-plant question is a modal now.
+      hint.textContent =
+        online && online.actionPending ? "Sending your choice\u2026" : "Choose in the pop-up.";
       return;
     }
 
@@ -930,6 +1063,7 @@
     paintNotes();
     paintLog();
     paintActions();
+    syncDecision();
 
     el.botSeat.classList.toggle("is-active", game.turn === 1 && game.phase !== "over");
     el.youSeat.classList.toggle("is-active", game.turn === 0 && game.phase !== "over");
@@ -1549,7 +1683,6 @@
       var goneNode = cardNode(0, index);
       var goneRect = goneNode ? goneNode.getBoundingClientRect() : null;
       var goneCard = game.players[0].scene[index] ? game.players[0].scene[index].card : null;
-      var drawRect = rectOf("#draw-btn .pc");
       var r = E.eliminate(game, 0, 0, index);
       if (!r.ok) return;
       E.effectEnd(game);
@@ -1562,11 +1695,6 @@
           width: goneRect.width,
           height: goneRect.height,
         }, { faceUp: true, throw: true });
-      }
-      if (r.replaced) {
-        flyCard(r.replaced, drawRect, sceneRect(0, game.players[0].scene.length - 1), {
-          faceUp: false,
-        });
       }
       toast("Eliminated" + (goneCard ? " " + cardLabel(goneCard) : "") + ".");
       scheduleAdvance(720);

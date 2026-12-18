@@ -107,8 +107,8 @@ two jokers, so the mapping is exact — and the printed point values match:
 Only numbers are witnesses. Cards are played without suits; the rank and suit
 pair is kept solely as an internal unique id.
 
-- **Kingpin** — eliminate one of your own cards, or plant the top draw card in
-  the other player's scene.
+- **Kingpin** — eliminate one of your own cards (it leaves your scene for good,
+  with no replacement), or plant the top draw card in the other player's scene.
 - **Stool Pigeon** — look at any face-down card.
 - **Bamboozle** — swap any two face-down cards, yours or theirs.
 - **Vendetta** — look at a card, then swap any two.
