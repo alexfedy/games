@@ -760,10 +760,30 @@
         return;
       }
 
-      // The question itself is a modal now, so leave the bar beneath the
-      // table quiet rather than repeating the same buttons behind it.
-      hint.textContent =
-        online && online.actionPending ? "Sending your choice\u2026" : "Choose in the pop-up.";
+      if (power) {
+        // The use-it-or-keep-it question is a modal now, so leave the bar
+        // beneath the table quiet rather than repeating the same buttons.
+        hint.textContent =
+          online && online.actionPending ? "Sending your choice\u2026" : "Choose in the pop-up.";
+        return;
+      }
+
+      // Plain value cards have no action to ask about: drag the drawn card
+      // onto one of your own cards to take it in, or onto the pile to ditch it.
+      if (drawn.kind === "rat") {
+        hint.innerHTML =
+          "You drew the <strong>Rat</strong>. Swap it into your scene, or send it straight home — either way it lands in your scene. Swap out a Rat already in your scene and it runs back while you keep the new card.";
+        addBtn("Keep it", { primary: true, title: "Swap the drawn card into your scene", onClick: enterPickMode });
+        addBtn("Send it home", { title: "Put the Rat straight into your scene", onClick: doDitch });
+        return;
+      }
+
+      hint.innerHTML =
+        "You drew <strong>" +
+        cardLabel(drawn) +
+        "</strong>. Drag it onto one of your cards to swap, or onto the play pile to ditch it.";
+      addBtn("Keep it", { primary: true, title: "Swap the drawn card into your scene", onClick: enterPickMode });
+      addBtn("Ditch it", { title: "Play the drawn card straight onto the pile", onClick: doDitch });
       return;
     }
 
@@ -796,27 +816,26 @@
 
   /* --------------------------- decision modals --------------------------- */
 
-  // The drawn-card question (use a power or keep it) and the Kingpin choice
-  // pop up as modals so the decision is impossible to miss on a phone. They
-  // are rebuilt only when the question itself changes, never on a plain
-  // repaint of the table underneath.
+  // Only action cards pop the drawn-card question (use a power or keep it);
+  // the Kingpin choice pops as a modal too. Plain value cards keep the normal
+  // drag-to-hand or drag-to-pile flow beneath the table. Modals are rebuilt
+  // only when the question itself changes, never on a plain repaint of the
+  // table underneath.
   function currentDecision() {
     if (!game || startOpen) return null;
     if (online && (online.actionPending || online.openingOpen)) return null;
 
     if (game.phase === "swap" && game.turn === 0 && game.drawn && !pickMode) {
       var card = game.drawn;
-      var power = isPowerCard(card);
-      var usable = !power || powerUsable(card);
+      if (!isPowerCard(card)) return null;
+      var usable = powerUsable(card);
       return {
-        kind: power ? "power" : "plain",
+        kind: "power",
         card: card,
         usable: usable,
         sig:
           "draw:" +
           game.round +
-          ":" +
-          (power ? "p" : "c") +
           ":" +
           E.cid(card) +
           ":" +
@@ -883,11 +902,6 @@
     enterPickMode();
   }
 
-  function ditchDrawn() {
-    if (busy) return;
-    doDitch();
-  }
-
   function buildDecision(info) {
     var wrap = h("div", {
       class: "modal pg-choice",
@@ -898,49 +912,35 @@
     var card = h("div", { class: "modal__card pg-choice__card" });
     var acts = h("div", { class: "pg-choice__actions" });
 
-    if (info.kind === "power" || info.kind === "plain") {
+    if (info.kind === "power") {
       var art = h("div", { class: "pg-choice__art", "aria-hidden": "true" });
       art.appendChild(cardEl(info.card, { faceDown: false, size: "lg" }));
       card.appendChild(art);
       card.appendChild(h("h2", { text: "You drew " + cardLabel(info.card) }));
       var body = h("p");
-      if (info.kind === "power") {
-        var action = ACTION_FOR[info.card.kind];
-        if (info.usable) {
-          body.textContent =
-            "Play its " +
-            action +
-            " action now, or keep it as a " +
-            pointsOf(info.card) +
-            "-point card in your scene.";
-          acts.appendChild(
-            decisionBtn(USE_FOR[info.card.kind], true, function () {
-              if (busy) return;
-              useDrawnPower();
-            })
-          );
-          acts.appendChild(decisionBtn("Keep it", false, keepDrawn));
-        } else {
-          body.textContent =
-            "No legal target for its " +
-            action +
-            " action right now. Keep it as a " +
-            pointsOf(info.card) +
-            "-point card in your scene.";
-          acts.appendChild(decisionBtn("Keep it", true, keepDrawn));
-        }
-      } else if (info.card.kind === "rat") {
+      var action = ACTION_FOR[info.card.kind];
+      if (info.usable) {
         body.textContent =
-          "Swap it into your scene, or send it straight home \u2014 either way it lands in your scene.";
-        acts.appendChild(decisionBtn("Keep it", true, keepDrawn));
-        acts.appendChild(decisionBtn("Send it home", false, ditchDrawn));
+          "Play its " +
+          action +
+          " action now, or keep it as a " +
+          pointsOf(info.card) +
+          "-point card in your scene.";
+        acts.appendChild(
+          decisionBtn(USE_FOR[info.card.kind], true, function () {
+            if (busy) return;
+            useDrawnPower();
+          })
+        );
+        acts.appendChild(decisionBtn("Keep it", false, keepDrawn));
       } else {
         body.textContent =
-          info.card.kind === "witness"
-            ? "Swap it into your scene, or ditch it onto the pile. A ditched witness can start a race."
-            : "Swap it into your scene, or ditch it onto the pile.";
+          "No legal target for its " +
+          action +
+          " action right now. Keep it as a " +
+          pointsOf(info.card) +
+          "-point card in your scene.";
         acts.appendChild(decisionBtn("Keep it", true, keepDrawn));
-        acts.appendChild(decisionBtn("Ditch it", false, ditchDrawn));
       }
       card.appendChild(body);
     } else {
