@@ -137,8 +137,9 @@
   font-size: 11.5px;
   font-weight: 600;
   white-space: nowrap;
-  transition: border-color 160ms var(--ease), color 160ms var(--ease),
-    background 160ms var(--ease);
+  transition: border-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out), background var(--dur-fast) var(--ease-out),
+    transform var(--dur-instant) var(--ease-out);
 }
 
 .pg-online-btn:hover {
@@ -148,7 +149,7 @@
 }
 
 .pg-online-btn:active {
-  transform: translateY(1px);
+  transform: scale(0.97);
 }
 
 .pg-room {
@@ -228,7 +229,7 @@
   border-radius: 24px;
   background: var(--pg-card);
   box-shadow: var(--pg-shadow);
-  animation: rise-in 420ms var(--ease) both;
+  animation: rise-in 360ms var(--ease-out) both;
 }
 
 /* ------------------------------- seats ------------------------------- */
@@ -240,7 +241,8 @@
   padding: 8px 12px 10px;
   border: 1px solid transparent;
   border-radius: 18px;
-  transition: border-color 240ms var(--ease), background 240ms var(--ease);
+  transition: border-color var(--dur-base) var(--ease-out),
+    background var(--dur-base) var(--ease-out);
 }
 
 .pg-seat.is-active {
@@ -268,7 +270,8 @@
   letter-spacing: 0.04em;
   color: var(--pg-ink-2);
   flex: none;
-  transition: background 200ms var(--ease), color 200ms var(--ease), border-color 200ms var(--ease);
+  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out);
 }
 
 .pg-seat--you .seat-avatar {
@@ -388,11 +391,15 @@
   position: relative;
   padding: 0;
   border-radius: 12px;
-  transition: transform 200ms var(--ease);
+  transition: transform var(--dur-fast) var(--ease-out);
 }
 
 .pile-btn.is-live:hover {
   transform: translateY(-3px);
+}
+
+.pile-btn:not(:disabled):active {
+  transform: translateY(-1px) scale(0.96);
 }
 
 .pile-btn:disabled {
@@ -452,7 +459,7 @@
   position: absolute;
   left: 50%;
   bottom: -9px;
-  transform: translateX(-50%);
+  transform: translate(-50%, 4px);
   padding: 2px 8px;
   border-radius: 999px;
   background: var(--pg-coral);
@@ -463,7 +470,8 @@
   text-transform: uppercase;
   white-space: nowrap;
   opacity: 0;
-  transition: opacity 160ms var(--ease), transform 160ms var(--ease);
+  pointer-events: none;
+  transition: opacity var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out);
 }
 
 .pg-drawn.is-live .pg-drawn__tag {
@@ -529,7 +537,8 @@
   text-transform: uppercase;
   opacity: 0;
   pointer-events: none;
-  transition: opacity 160ms var(--ease), transform 160ms var(--ease);
+  transform: translateY(4px);
+  transition: opacity 140ms var(--ease-in), transform 140ms var(--ease-in);
   white-space: nowrap;
   max-width: 100%;
   overflow: hidden;
@@ -538,6 +547,8 @@
 
 .pg-banner.is-live {
   opacity: 1;
+  transform: translateY(0);
+  transition: opacity var(--dur-fast) var(--ease-out), transform 220ms var(--ease-out);
 }
 
 .pg-banner.is-live::before {
@@ -553,7 +564,10 @@
   border-color: transparent;
   background: var(--pg-coral);
   color: #fffaf3;
-  animation: banner-pulse 700ms var(--ease) infinite alternate;
+}
+
+.pg-banner.is-race::before {
+  animation: dot-pulse 900ms var(--ease-in-out) infinite alternate;
 }
 
 /* ------------------------------- cards ------------------------------- */
@@ -567,7 +581,8 @@
   border-radius: calc(var(--w) * 0.13);
   perspective: 1000px;
   user-select: none;
-  transition: transform 220ms var(--ease), box-shadow 220ms var(--ease);
+  transition: transform var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out),
+    opacity 140ms var(--ease-out);
 }
 
 .pc--sm {
@@ -582,7 +597,7 @@
   position: absolute;
   inset: 0;
   transform-style: preserve-3d;
-  transition: transform 520ms cubic-bezier(0.2, 0.7, 0.2, 1);
+  transition: transform var(--dur-slow) var(--ease-in-out);
   border-radius: inherit;
 }
 
@@ -765,7 +780,7 @@
   inset: -2px;
   border-radius: calc(var(--w) * 0.15);
   border: 2px solid var(--pg-coral);
-  animation: target-pulse 1.2s var(--ease) infinite;
+  animation: target-pulse 1.6s var(--ease-in-out) infinite;
   pointer-events: none;
 }
 
@@ -792,8 +807,15 @@
   pointer-events: none;
 }
 
-.pc.is-flash {
-  animation: card-flash 620ms var(--ease) both;
+.pc.is-flash::before {
+  content: "";
+  position: absolute;
+  inset: -2px;
+  z-index: 2;
+  border-radius: calc(var(--w) * 0.15);
+  border: 2px solid var(--pg-coral);
+  pointer-events: none;
+  animation: card-flash 600ms var(--ease-out) both;
 }
 
 .pc--draggable {
@@ -834,7 +856,7 @@ body.is-dragging-card {
 }
 
 .pc.is-deal {
-  animation: card-in 320ms var(--ease) both;
+  animation: card-in 320ms var(--ease-out) both;
 }
 
 .pc.is-ghost {
@@ -843,6 +865,12 @@ body.is-dragging-card {
   pointer-events: none;
   margin: 0;
   will-change: transform;
+}
+
+/* Pickup shadow on the dragged card; the drag handler tilts it with the finger. */
+.pc.is-ghost .pc__inner {
+  box-shadow: 0 16px 32px rgba(35, 41, 65, 0.26);
+  border-radius: inherit;
 }
 
 /* ------------------------------- actions ------------------------------- */
@@ -859,7 +887,7 @@ body.is-dragging-card {
   border: 1px solid var(--pg-line);
   border-radius: 18px;
   background: var(--pg-card);
-  animation: rise-in 420ms var(--ease) both;
+  animation: rise-in 360ms var(--ease-out) both;
 }
 
 .pg-hint {
@@ -911,15 +939,15 @@ body.is-dragging-card {
   height: 3px;
   border-radius: 50%;
   background: var(--pg-coral);
-  animation: think 1.1s var(--ease) infinite;
+  animation: think 1s var(--ease-in-out) infinite;
 }
 
 .pg-thinking i:nth-child(2) {
-  animation-delay: 140ms;
+  animation-delay: 120ms;
 }
 
 .pg-thinking i:nth-child(3) {
-  animation-delay: 280ms;
+  animation-delay: 240ms;
 }
 
 .pg-racebar {
@@ -951,6 +979,9 @@ body.is-dragging-card {
   font-size: 12.5px;
   font-weight: 600;
   box-shadow: none;
+  transition: background var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out),
+    transform var(--dur-instant) var(--ease-out);
 }
 
 .pg-page .btn:hover:not(:disabled) {
@@ -959,7 +990,7 @@ body.is-dragging-card {
 }
 
 .pg-page .btn:active:not(:disabled) {
-  transform: translateY(0) scale(0.99);
+  transform: scale(0.97);
 }
 
 .pg-page .btn--primary {
@@ -997,7 +1028,7 @@ body.is-dragging-card {
   flex-direction: column;
   gap: 14px;
   min-width: 0;
-  animation: rise-in 460ms var(--ease) 60ms both;
+  animation: rise-in 400ms var(--ease-out) 50ms both;
 }
 
 .pg-rail--left {
@@ -1087,7 +1118,6 @@ body.is-dragging-card {
 .pg-log div {
   display: flex;
   gap: 7px;
-  animation: rise-in 220ms var(--ease) both;
 }
 
 .pg-log b {
@@ -1130,7 +1160,7 @@ body.is-dragging-card {
   top: 66px;
   z-index: 120;
   max-width: calc(100vw - 32px);
-  transform: translate(-50%, -12px);
+  transform: translate(-50%, -8px) scale(0.98);
   padding: 9px 15px;
   border-radius: 999px;
   background: var(--pg-ink);
@@ -1142,12 +1172,13 @@ body.is-dragging-card {
   box-shadow: 0 12px 30px rgba(35, 41, 65, 0.22);
   opacity: 0;
   pointer-events: none;
-  transition: opacity 200ms var(--ease), transform 200ms var(--ease);
+  transition: opacity 140ms var(--ease-in), transform 140ms var(--ease-in);
 }
 
 .pg-toast.is-live {
   opacity: 1;
-  transform: translate(-50%, 0);
+  transform: translate(-50%, 0) scale(1);
+  transition: opacity 200ms var(--ease-out), transform var(--dur-base) var(--ease-out);
 }
 
 /* ------------------------------- opening peek ------------------------------- */
@@ -1163,8 +1194,17 @@ body.is-dragging-card {
   place-items: center;
   padding: 20px;
   background: rgba(35, 41, 65, 0.46);
-  /* No entrance animation: the online opening rebuilds this overlay for each
-     look, and re-fading it reads as a screen flash. */
+  /* No entrance animation on the overlay itself: the online opening rebuilds
+     it for each look, and re-fading it reads as a screen flash. Only the
+     first open gets the `.is-entering` class. */
+}
+
+.pg-peek.is-entering {
+  animation: fade-in var(--dur-fast) var(--ease-out) both;
+}
+
+.pg-peek.is-entering .pg-peek__card {
+  animation: modal-in var(--dur-base) var(--ease-out) both;
 }
 
 .pg-peek__card {
@@ -1508,12 +1548,14 @@ body.is-dragging-card {
   }
 }
 
-@keyframes banner-pulse {
+@keyframes dot-pulse {
   from {
-    box-shadow: 0 0 0 0 rgba(232, 101, 79, 0.4);
+    opacity: 0.45;
+    transform: scale(0.8);
   }
   to {
-    box-shadow: 0 0 0 8px rgba(232, 101, 79, 0);
+    opacity: 1;
+    transform: scale(1.25);
   }
 }
 
@@ -1527,11 +1569,13 @@ body.is-dragging-card {
 }
 
 @keyframes card-flash {
-  0% {
-    box-shadow: 0 0 0 0 rgba(232, 101, 79, 0.7);
+  from {
+    opacity: 0.9;
+    transform: scale(1);
   }
-  100% {
-    box-shadow: 0 0 0 14px rgba(232, 101, 79, 0);
+  to {
+    opacity: 0;
+    transform: scale(1.22);
   }
 }
 
@@ -1785,10 +1829,10 @@ body.is-dragging-card {
     transition: none;
   }
 
-  .pg-banner.is-race,
+  .pg-banner.is-race::before,
   .pc.is-target::after,
   .pc.is-deal,
-  .pc.is-flash,
+  .pc.is-flash::before,
   .pg-racebar i,
   .pg-thinking i {
     animation: none;

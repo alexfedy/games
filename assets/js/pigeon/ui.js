@@ -1133,8 +1133,15 @@
     var dy = to.top - from.top;
     var scale = to.width / from.width;
     var mid = (1 + scale) / 2;
+    var dist = Math.sqrt(dx * dx + dy * dy);
+    // Short hops land quickly; long throws get a little more air, capped so
+    // the table never waits on a card.
+    var duration = opts.throw
+      ? Math.round(Math.max(320, Math.min(400, 300 + dist * 0.12)))
+      : Math.round(Math.max(240, Math.min(380, 200 + dist * 0.2)));
 
     // A throw tumbles end over end onto the play pile; a swap arcs neatly.
+    // Both land flat (rotate 0) so the handoff to the card on the table is seamless.
     var frames = opts.throw
       ? [
           { transform: "translate3d(0,0,0) scale(1) rotate(0deg)" },
@@ -1146,8 +1153,8 @@
               (dy * 0.5 - 34) +
               "px,0) scale(" +
               (mid + 0.08) +
-              ") rotate(-16deg)",
-            offset: 0.5,
+              ") rotate(-14deg)",
+            offset: 0.45,
           },
           {
             transform:
@@ -1157,11 +1164,11 @@
               (dy * 0.94 - 8) +
               "px,0) scale(" +
               (scale * 1.04) +
-              ") rotate(12deg)",
-            offset: 0.86,
+              ") rotate(8deg)",
+            offset: 0.82,
           },
           {
-            transform: "translate3d(" + dx + "px," + dy + "px,0) scale(" + scale + ") rotate(5deg)",
+            transform: "translate3d(" + dx + "px," + dy + "px,0) scale(" + scale + ") rotate(0deg)",
           },
         ]
       : [
@@ -1183,8 +1190,8 @@
         ];
 
     var anim = ghost.animate(frames, {
-      duration: opts.throw ? 460 : 400,
-      easing: "cubic-bezier(.2,.75,.3,1)",
+      duration: duration,
+      easing: "cubic-bezier(0.22, 1, 0.36, 1)",
     });
     anim.onfinish = function () {
       ghost.remove();
@@ -1200,7 +1207,7 @@
     n.classList.add("is-flash");
     setTimeout(function () {
       n.classList.remove("is-flash");
-    }, 650);
+    }, 600);
   }
 
   /* -------------------------------- dragging -------------------------------- */
@@ -1264,8 +1271,11 @@
     if (!drag || !drag.ghost) return;
     var dx = drag.x - drag.startX;
     var dy = drag.y - drag.startY;
+    // Follow the finger 1:1 and tilt slightly with horizontal travel, like a
+    // card held between two fingers.
+    var tilt = Math.max(-8, Math.min(8, dx * 0.06));
     drag.ghost.style.transform =
-      "translate3d(" + dx + "px," + dy + "px,0) rotate(2deg) scale(1.04)";
+      "translate3d(" + dx + "px," + dy + "px,0) rotate(" + tilt.toFixed(2) + "deg) scale(1.04)";
   }
 
   function updateDropTarget() {
@@ -1507,7 +1517,7 @@
         },
         { transform: "translate3d(0,0,0) scale(1) rotate(0deg)", opacity: 1 },
       ],
-      { duration: 320, easing: "cubic-bezier(.2,.8,.3,1)" }
+      { duration: 280, easing: "cubic-bezier(0.22, 1, 0.36, 1)" }
     );
   }
 
@@ -2622,11 +2632,15 @@
 
   function renderOnlineOpening() {
     var existing = onlineOpeningNode();
+    var firstOpen = !existing;
     if (existing) existing.remove();
     if (!online || !game) return;
 
     var left = game.openingLeft || 0;
-    var wrap = h("div", { class: "pg-peek", id: "online-opening" });
+    var wrap = h("div", {
+      class: "pg-peek" + (firstOpen ? " is-entering" : ""),
+      id: "online-opening",
+    });
     var card = h("div", { class: "pg-peek__card" });
     card.appendChild(
       h("h2", { text: left > 0 ? "Choose two looks" : "Looks locked in" })
@@ -3080,7 +3094,7 @@
     var existing = document.querySelector(".pg-peek");
     if (existing) existing.remove();
 
-    var wrap = h("div", { class: "pg-peek" });
+    var wrap = h("div", { class: "pg-peek is-entering" });
     var card = h("div", { class: "pg-peek__card" });
     card.appendChild(h("h2", { text: "Choose two looks" }));
     card.appendChild(

@@ -707,7 +707,7 @@ button:disabled {
   padding: 20px;
   background: rgba(4, 5, 6, 0.7);
   backdrop-filter: blur(6px);
-  animation: fade-in 140ms ease both;
+  animation: fade-in var(--dur-fast, 160ms) var(--ease-out, ease-out) both;
 }
 
 .modal__card {
@@ -718,7 +718,7 @@ button:disabled {
   border-radius: var(--radius-xl);
   background: var(--surface);
   box-shadow: var(--shadow-panel);
-  animation: modal-in 220ms var(--ease) both;
+  animation: modal-in var(--dur-base, 240ms) var(--ease-out, ease-out) both;
 }
 
 @keyframes modal-in {

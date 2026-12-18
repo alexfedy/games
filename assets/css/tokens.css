@@ -35,4 +35,13 @@
 
   --deal: 180ms cubic-bezier(0.2, 0.7, 0.3, 1);
   --ease: cubic-bezier(0.2, 0.7, 0.3, 1);
+
+  /* motion tokens — entrances decelerate, exits accelerate */
+  --dur-instant: 110ms;
+  --dur-fast: 160ms;
+  --dur-base: 240ms;
+  --dur-slow: 360ms;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in: cubic-bezier(0.4, 0, 1, 1);
+  --ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
 }
