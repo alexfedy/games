@@ -2087,6 +2087,7 @@
       actionPending: false,
       openingSeen: false,
       openingOpen: false,
+      openingSig: null,
       shown: {},
     };
     rememberOnline(online);
@@ -2386,15 +2387,34 @@
     return document.getElementById("online-opening");
   }
 
+  // A poll can carry the same opening as the last one. Repainting the modal for
+  // an unchanged view would swap out the card nodes under the player's cursor,
+  // so only rebuild it when the looks or the known cards actually moved.
+  function onlineOpeningSignature() {
+    var mine = game.players && game.players[0] ? game.players[0].scene : [];
+    var known = "";
+    for (var i = 0; i < mine.length; i++) {
+      known += mine[i].known && mine[i].known[0] ? "1" : "0";
+    }
+    return (game.openingLeft || 0) + ":" + (game.openingOpponentLeft || 0) + ":" + known;
+  }
+
   function syncOnlineOpening() {
     if (!online || !game) return;
     if (game.phase === "over") {
       var stale = onlineOpeningNode();
       if (stale) stale.remove();
       online.openingOpen = false;
+      online.openingSig = null;
       return;
     }
-    if (!online.openingOpen) return;
+    if (!online.openingOpen) {
+      online.openingSig = null;
+      return;
+    }
+    var sig = onlineOpeningSignature();
+    if (sig === online.openingSig && onlineOpeningNode()) return;
+    online.openingSig = sig;
     renderOnlineOpening();
   }
 
@@ -2461,6 +2481,7 @@
     start.addEventListener("click", function () {
       if (!online || (game.openingLeft || 0) > 0) return;
       online.openingOpen = false;
+      online.openingSig = null;
       var node = onlineOpeningNode();
       if (node) node.remove();
       render();
