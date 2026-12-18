@@ -2805,23 +2805,31 @@
     card.appendChild(
       h("p", {
         text:
-          "Four cards, face down, in a 2\u00d72. Flip any two to memorise them. After that every card goes back face down \u2014 the rest is memory.",
+          "Four cards, face down, in a 2\u00d72. Flip any two to memorise them \u2014 once flipped they stay put, and those are your only looks. When you start, every card goes back face down.",
       })
     );
 
     var grid = h("div", { class: "pg-peek__grid" });
-    var picks = [];
+    var nodes = [];
     var count = h("div", { class: "pg-peek__count" });
 
     var start = h("button", { class: "btn btn--primary", type: "button", text: "Start the table" });
     start.disabled = true;
 
+    function looksLeft() {
+      return game.openingLeft || 0;
+    }
+
     function refresh() {
-      var left = 2 - picks.length;
+      var left = looksLeft();
       count.textContent =
         left === 0 ? "Two looks locked in" : left + " look" + (left === 1 ? "" : "s") + " left";
       count.classList.toggle("is-done", left === 0);
-      start.disabled = picks.length !== 2;
+      start.disabled = left !== 0;
+      nodes.forEach(function (node, index) {
+        var locked = !!game.players[0].scene[index].known[0];
+        node.classList.toggle("is-clickable", !locked && left > 0);
+      });
     }
 
     game.players[0].scene.forEach(function (entry, index) {
@@ -2833,29 +2841,20 @@
         zone: "opening",
       });
       node.addEventListener("click", function () {
-        var at = picks.indexOf(index);
-        if (at >= 0) {
-          picks.splice(at, 1);
-          node.classList.remove("is-faceup");
-          refresh();
-          return;
-        }
-        if (picks.length >= 2) {
-          toast("Two looks is the limit.");
-          return;
-        }
-        picks.push(index);
+        // A flipped card stays flipped: no putting it back to free up a look.
+        if (game.players[0].scene[index].known[0]) return;
+        if (looksLeft() <= 0) return;
+        var peeked = E.openingPeek(game, index);
+        if (!peeked.ok) return;
         node.classList.add("is-faceup");
         refresh();
       });
+      nodes.push(node);
       grid.appendChild(node);
     });
 
     start.addEventListener("click", function () {
-      if (picks.length !== 2) return;
-      picks.forEach(function (index) {
-        E.openingPeek(game, index);
-      });
+      if (looksLeft() !== 0) return;
       wrap.remove();
       dealPending = true;
       render();
@@ -2870,7 +2869,7 @@
     card.appendChild(
       h("div", {
         class: "pg-peek__hint",
-        text: "Click a flipped card to put it back. You only get these two looks.",
+        text: "Pick any two cards to look at. Once flipped they stay face up \u2014 you can't put one back or look at another.",
       })
     );
     wrap.appendChild(card);
