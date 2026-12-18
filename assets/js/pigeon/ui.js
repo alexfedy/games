@@ -34,6 +34,7 @@
   var drawFlight = null;
   var shownEntries = new WeakSet();
   var botNote = "";
+  var startOpen = false;
 
   var el = {
     record: document.getElementById("record"),
@@ -53,6 +54,7 @@
     drawBtn: document.getElementById("draw-btn"),
     drawCount: document.getElementById("draw-count"),
     takeBtn: document.getElementById("take-btn"),
+    playSlot: document.getElementById("play-slot"),
     play: document.getElementById("play-pile"),
     drawn: document.getElementById("drawn-slot"),
     drawnLabel: document.getElementById("drawn-label"),
@@ -650,6 +652,11 @@
     var hint = h("div", { class: "pg-hint" });
     el.actions.appendChild(hint);
 
+    if (startOpen) {
+      hint.textContent = "Choose how you want to play.";
+      return;
+    }
+
     if (game.phase === "over") {
       hint.textContent = "The scenes are open. Lowest total takes it.";
       if (online) {
@@ -1065,6 +1072,7 @@
   /* -------------------------------- dragging -------------------------------- */
 
   var drag = null;
+  var dragFrame = 0;
 
   function onDrawnPointerDown(e) {
     if (drag || busy || !game || game.phase !== "swap" || game.turn !== 0 || !game.drawn) return;
@@ -1086,6 +1094,15 @@
       dropKind: null,
       dropIndex: -1,
     };
+
+    // Keep the touch (and its pointer events) on the card even if the finger
+    // slides off it, and stop iOS from offering a selection or callout.
+    if (node.setPointerCapture) {
+      try {
+        node.setPointerCapture(e.pointerId);
+      } catch (err) {}
+    }
+    if (e.cancelable) e.preventDefault();
 
     window.addEventListener("pointermove", onDragMove, { passive: false });
     window.addEventListener("pointerup", onDragEnd);
@@ -1126,8 +1143,7 @@
     if (under && under.closest) {
       var pc = under.closest(".pc");
       if (pc && pc.dataset.zone === "scene" && pc.dataset.owner === "0") hand = pc;
-      var slot = document.getElementById("play-slot");
-      if (slot && slot.contains(under)) pile = slot;
+      if (el.playSlot && el.playSlot.contains(under)) pile = el.playSlot;
     }
 
     var dropEl = hand || pile;
@@ -1138,6 +1154,13 @@
     drag.dropEl = dropEl;
     drag.dropKind = hand ? "hand" : pile ? "pile" : null;
     drag.dropIndex = hand ? parseInt(hand.dataset.index, 10) : -1;
+  }
+
+  function paintDrag() {
+    dragFrame = 0;
+    if (!drag) return;
+    updateDragGhost();
+    updateDropTarget();
   }
 
   function onDragMove(e) {
@@ -1152,13 +1175,27 @@
       startDragGhost();
     }
 
-    e.preventDefault();
-    updateDragGhost();
-    updateDropTarget();
+    if (e.cancelable) e.preventDefault();
+    // Coalesce moves into one layout read + transform per frame; doing the
+    // elementFromPoint hit test on every raw pointermove is what made dragging
+    // feel sticky on phones.
+    if (!dragFrame) dragFrame = window.requestAnimationFrame(paintDrag);
   }
 
   function onDragEnd(e) {
     if (!drag || e.pointerId !== drag.id) return;
+    drag.x = e.clientX;
+    drag.y = e.clientY;
+    if (drag.active) {
+      // A coalesced frame may not have run yet; settle the ghost and drop
+      // target here so a quick release still lands where the finger is.
+      if (dragFrame) {
+        window.cancelAnimationFrame(dragFrame);
+        dragFrame = 0;
+      }
+      updateDragGhost();
+      updateDropTarget();
+    }
     var wasActive = drag.active;
     var kind = drag.dropKind;
     var index = drag.dropIndex;
@@ -1179,6 +1216,10 @@
   }
 
   function cleanupDrag() {
+    if (dragFrame) {
+      window.cancelAnimationFrame(dragFrame);
+      dragFrame = 0;
+    }
     if (!drag) return;
     if (drag.ghost) drag.ghost.remove();
     if (drag.node) drag.node.classList.remove("is-dragging");
@@ -2068,6 +2109,7 @@
   }
 
   function beginOnline(info) {
+    startOpen = false;
     clearTimers();
     if (onlineRevealTimer) {
       clearTimeout(onlineRevealTimer);
@@ -2082,12 +2124,14 @@
       token: info.token,
       seat: info.seat || 0,
       version: info.version || 0,
+      paintedVersion: -1,
       waiting: info.waiting !== false,
       pollTimer: null,
       actionPending: false,
       openingSeen: false,
       openingOpen: false,
       openingSig: null,
+      openingFlipped: {},
       shown: {},
     };
     rememberOnline(online);
@@ -2154,7 +2198,7 @@
 
   function endOnline(reason) {
     leaveOnline(reason);
-    newGame();
+    newGame({ start: true });
   }
 
   function clearPoll() {
@@ -2205,7 +2249,7 @@
     var session = online;
     session.actionPending = true;
     busy = true;
-    render();
+    if (!session.openingOpen) render();
     apiPost({
       op: "action",
       code: session.code,
@@ -2243,7 +2287,14 @@
       online.version = res.version;
     }
     closeOnlineModal();
-    if (res.view) applyOnlineView(res.view, meta || res.meta || null);
+    if (!res.view) return;
+    // Polls repeat the same version until someone moves. Repainting the table
+    // for those would rebuild every card (and restart the race bar) for no
+    // reason, which is what makes phones stutter between moves.
+    var freshMeta = meta || res.meta || null;
+    if (!freshMeta && res.version === online.paintedVersion) return;
+    online.paintedVersion = res.version;
+    applyOnlineView(res.view, freshMeta);
   }
 
   function applyOnlineView(view, meta) {
@@ -2256,6 +2307,8 @@
       settled = false;
       online.openingSeen = false;
       online.openingOpen = false;
+      online.openingSig = null;
+      online.openingFlipped = {};
       online.shown = {};
       shownEntries = new WeakSet();
       if (resultTimer) {
@@ -2292,8 +2345,11 @@
 
     presentOnline(meta, prev, view);
     busy = online.actionPending || !!reveal;
-    render();
+    // The opening modal covers the table; repainting the table beneath it just
+    // burns frames (and can flash behind the overlay). The Start button paints
+    // the table once when the modal closes.
     syncOnlineOpening();
+    if (!online.openingOpen) render();
 
     if (view.phase === "over") finishGame();
   }
@@ -2388,15 +2444,25 @@
   }
 
   // A poll can carry the same opening as the last one. Repainting the modal for
-  // an unchanged view would swap out the card nodes under the player's cursor,
-  // so only rebuild it when the looks or the known cards actually moved.
+  // an unchanged view would swap out the card nodes under the player's cursor
+  // and cut short a flip, so only rebuild it when the player's own looks or
+  // known cards actually moved. The opponent's progress only changes the count
+  // line, which is patched in place.
   function onlineOpeningSignature() {
     var mine = game.players && game.players[0] ? game.players[0].scene : [];
     var known = "";
     for (var i = 0; i < mine.length; i++) {
       known += mine[i].known && mine[i].known[0] ? "1" : "0";
     }
-    return (game.openingLeft || 0) + ":" + (game.openingOpponentLeft || 0) + ":" + known;
+    return (game.openingLeft || 0) + ":" + known;
+  }
+
+  function onlineOpeningCountText() {
+    var left = game.openingLeft || 0;
+    var oppLeft = game.openingOpponentLeft || 0;
+    if (left > 0) return left + " look" + (left === 1 ? "" : "s") + " left";
+    if (oppLeft > 0) return "Waiting for the Pigeon to choose\u2026";
+    return "Two looks locked in";
   }
 
   function syncOnlineOpening() {
@@ -2412,8 +2478,16 @@
       online.openingSig = null;
       return;
     }
+    var node = onlineOpeningNode();
     var sig = onlineOpeningSignature();
-    if (sig === online.openingSig && onlineOpeningNode()) return;
+    if (sig === online.openingSig && node) {
+      var count = node.querySelector(".pg-peek__count");
+      if (count) {
+        count.textContent = onlineOpeningCountText();
+        count.classList.toggle("is-done", (game.openingLeft || 0) === 0);
+      }
+      return;
+    }
     online.openingSig = sig;
     renderOnlineOpening();
   }
@@ -2424,7 +2498,6 @@
     if (!online || !game) return;
 
     var left = game.openingLeft || 0;
-    var oppLeft = game.openingOpponentLeft || 0;
     var wrap = h("div", { class: "pg-peek", id: "online-opening" });
     var card = h("div", { class: "pg-peek__card" });
     card.appendChild(
@@ -2442,9 +2515,15 @@
     var grid = h("div", { class: "pg-peek__grid" });
     game.players[0].scene.forEach(function (entry, index) {
       var seen = !!entry.known[0];
+      // Only animate a card the first time it turns face up; rebuilding the
+      // modal for the second look (or the opponent's status) must not re-flip
+      // a card the player already saw.
+      var seenKey = "open:" + index + ":" + (entry.card.hidden ? "h" : E.cid(entry.card));
+      var firstReveal = seen && !online.openingFlipped[seenKey];
+      if (seen) online.openingFlipped[seenKey] = true;
       var node = cardEl(entry.card, {
         faceDown: !seen,
-        flipIn: seen,
+        flipIn: firstReveal,
         flipDelay: 30 + index * 40,
         clickable: !seen && left > 0,
         owner: 0,
@@ -2458,17 +2537,9 @@
       grid.appendChild(node);
     });
 
-    var countText;
-    if (left > 0) {
-      countText = left + " look" + (left === 1 ? "" : "s") + " left";
-    } else if (oppLeft > 0) {
-      countText = "Waiting for the Pigeon to choose\u2026";
-    } else {
-      countText = "Two looks locked in";
-    }
     var count = h("div", {
       class: "pg-peek__count" + (left === 0 ? " is-done" : ""),
-      text: countText,
+      text: onlineOpeningCountText(),
     });
 
     var acts = h("div", { class: "pg-peek__actions" });
@@ -2572,7 +2643,7 @@
     copy.addEventListener("click", function () {
       copyCode(code, copy);
     });
-    var cancel = h("button", { class: "btn btn--ghost", type: "button", text: "Close room" });
+    var cancel = h("button", { class: "btn btn--ghost", type: "button", text: "Cancel" });
     cancel.addEventListener("click", closeOnlineRoom);
     acts.appendChild(copy);
     acts.appendChild(cancel);
@@ -2582,7 +2653,65 @@
     document.body.appendChild(wrap);
   }
 
-  function showOnlineMenu() {
+  // The first thing on the page: pick a bot table or a room. The table behind
+  // is already dealt so the choice sits over a real scene rather than a blank
+  // page, but the solo opening looks only start once the bot game is picked.
+  function showStart() {
+    if (online) return;
+    startOpen = true;
+    document.querySelectorAll(".pg-peek, .modal").forEach(function (n) {
+      n.remove();
+    });
+
+    var wrap = h("div", { class: "modal pg-online pg-start", id: "start-modal" });
+    var card = h("div", { class: "modal__card pg-online__card pg-start__card" });
+    card.appendChild(h("h2", { text: "Stool Pigeon" }));
+    card.appendChild(
+      h("p", {
+        text:
+          "Four cards each, two looks, lowest total escapes the law. Play the Pigeon or open a table with a friend.",
+      })
+    );
+
+    var computer = h("button", {
+      class: "btn btn--primary pg-online__create",
+      type: "button",
+      text: "Play the computer",
+    });
+    computer.addEventListener("click", function () {
+      if (online) return;
+      startOpen = false;
+      wrap.remove();
+      render();
+      showOpening();
+    });
+
+    var friend = h("button", {
+      class: "btn btn--ghost pg-start__online",
+      type: "button",
+      text: "Play a friend",
+    });
+    friend.addEventListener("click", function () {
+      if (online) return;
+      wrap.remove();
+      showOnlineMenu({ fromStart: true });
+    });
+
+    var hint = h("div", {
+      class: "pg-start__hint",
+      text:
+        "A friend needs the four-digit room code. The Pigeon is always ready at the table.",
+    });
+
+    card.appendChild(computer);
+    card.appendChild(friend);
+    card.appendChild(hint);
+    wrap.appendChild(card);
+    document.body.appendChild(wrap);
+  }
+
+  function showOnlineMenu(opts) {
+    opts = opts || {};
     removeOnlineModal();
     var wrap = h("div", { class: "modal pg-online", id: "online-modal" });
     var card = h("div", { class: "modal__card pg-online__card" });
@@ -2684,10 +2813,11 @@
     var cancel = h("button", {
       class: "btn btn--ghost pg-online__cancel",
       type: "button",
-      text: "Back to the Pigeon",
+      text: opts.fromStart ? "Cancel" : "Back to the Pigeon",
     });
     cancel.addEventListener("click", function () {
       removeOnlineModal();
+      if (opts.fromStart) showStart();
     });
 
     card.appendChild(create);
@@ -2697,7 +2827,9 @@
     card.appendChild(cancel);
     wrap.appendChild(card);
     wrap.addEventListener("click", function (e) {
-      if (e.target === wrap) wrap.remove();
+      if (e.target !== wrap) return;
+      wrap.remove();
+      if (opts.fromStart) showStart();
     });
     document.body.appendChild(wrap);
     setTimeout(function () {
@@ -2898,8 +3030,10 @@
     refresh();
   }
 
-  function newGame() {
+  function newGame(opts) {
     if (online) return;
+    opts = opts || {};
+    startOpen = !!opts.start;
     clearTimers();
     if (toastTimer) clearTimeout(toastTimer);
     document.querySelectorAll(".pg-peek, .modal").forEach(function (n) {
@@ -2921,9 +3055,10 @@
     save.pigeon.difficulty = tier;
     G.Storage.save(save);
 
-    dealPending = true;
+    dealPending = !opts.start;
     render();
-    showOpening();
+    if (opts.start) showStart();
+    else showOpening();
   }
 
   /* -------------------------------- start-up -------------------------------- */
@@ -2959,7 +3094,7 @@
     var session = online;
     leaveOnline();
     apiPost({ op: "leave", code: session.code, token: session.token }).catch(function () {});
-    newGame();
+    newGame({ start: true });
   }
 
   el.onlineLeave.addEventListener("click", closeOnlineRoom);
@@ -2969,5 +3104,5 @@
     else newGame();
   });
 
-  if (!restoreOnline()) newGame();
+  if (!restoreOnline()) newGame({ start: true });
 })();

@@ -4,6 +4,7 @@
 
 .pg-page {
   color-scheme: light;
+  -webkit-tap-highlight-color: transparent;
 
   --pg-paper: #f5f0e4;
   --pg-paper-2: #ece5d6;
@@ -596,6 +597,7 @@
   backface-visibility: hidden;
   -webkit-backface-visibility: hidden;
   overflow: hidden;
+  transform: translateZ(0);
 }
 
 /* ---- back ---- */
@@ -609,7 +611,7 @@
 /* ---- front ---- */
 
 .pc__front {
-  transform: rotateY(180deg);
+  transform: rotateY(180deg) translateZ(0);
   background: var(--pg-card);
   color: var(--pg-ink);
   border: 1px solid var(--pg-line-2);
@@ -1126,7 +1128,7 @@ body.is-dragging-card {
   position: fixed;
   left: 50%;
   top: 66px;
-  z-index: 60;
+  z-index: 120;
   max-width: calc(100vw - 32px);
   transform: translate(-50%, -12px);
   padding: 9px 15px;
@@ -1157,9 +1159,9 @@ body.is-dragging-card {
   display: grid;
   place-items: center;
   padding: 20px;
-  background: rgba(35, 41, 65, 0.32);
-  backdrop-filter: blur(8px);
-  animation: fade-in 180ms var(--ease) both;
+  background: rgba(35, 41, 65, 0.46);
+  /* No entrance animation: the online opening rebuilds this overlay for each
+     look, and re-fading it reads as a screen flash. */
 }
 
 .pg-peek__card {
@@ -1172,7 +1174,6 @@ body.is-dragging-card {
   background: var(--pg-card);
   box-shadow: 0 30px 80px rgba(35, 41, 65, 0.24);
   text-align: center;
-  animation: modal-pop 240ms var(--ease) both;
 }
 
 .pg-peek__card h2 {
@@ -1197,12 +1198,16 @@ body.is-dragging-card {
   gap: 12px 14px;
   justify-content: center;
   margin: 0 auto 16px;
-  perspective: 1000px;
 }
 
 .pg-peek__grid .pc {
   --w: 74px;
   cursor: pointer;
+}
+
+/* Promote the flipping cards so mobile browsers keep them on the GPU. */
+.pg-peek__grid .pc__inner {
+  will-change: transform;
 }
 
 .pg-peek__grid .pc.is-clickable:hover {
@@ -1321,6 +1326,36 @@ body.is-dragging-card {
   margin-top: 12px;
 }
 
+/* ------------------------------- start choice ------------------------------- */
+
+.pg-start__card {
+  text-align: center;
+}
+
+.pg-start__card h2 {
+  font-size: 24px;
+  letter-spacing: -0.03em;
+  margin-bottom: 8px;
+}
+
+.pg-start__card > p {
+  max-width: 36ch;
+  margin: 0 auto 18px;
+}
+
+.pg-start__online {
+  width: 100%;
+  height: 42px;
+  margin-top: 8px;
+}
+
+.pg-start__hint {
+  margin-top: 14px;
+  font-size: 10.5px;
+  line-height: 1.5;
+  color: var(--pg-ink-3);
+}
+
 .pg-waiting__code {
   display: flex;
   justify-content: center;
@@ -1374,8 +1409,10 @@ body.is-dragging-card {
 /* ------------------------------- result ------------------------------- */
 
 .pg-page .modal {
-  background: rgba(35, 41, 65, 0.32);
-  backdrop-filter: blur(8px);
+  background: rgba(35, 41, 65, 0.46);
+  /* base.css blurs every modal; on phones that blur is re-rasterised while
+     cards move behind it, which reads as screen flashes. */
+  backdrop-filter: none;
 }
 
 .pg-page .modal__card {
@@ -1462,6 +1499,15 @@ body.is-dragging-card {
 }
 
 /* ------------------------------- responsive ------------------------------- */
+
+/* A blurred top bar is re-rasterised every time a card moves under it. On
+   phones that shows up as drag stutter, so keep the bar flat there. */
+@media (hover: none), (max-width: 720px) {
+  .pg-page .topbar {
+    backdrop-filter: none;
+    background: rgba(245, 240, 228, 0.97);
+  }
+}
 
 @media (max-width: 1200px) {
   .pg {
