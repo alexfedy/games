@@ -818,6 +818,55 @@
   animation: card-flash 600ms var(--ease-out) both;
 }
 
+/* An opponent's peek or swap only marks the slots, for a beat. The card
+   itself never flips here, so no face leaks across the table. */
+.pc.is-activity {
+  z-index: 5;
+  transform: translateY(-5px);
+}
+
+.pc.is-activity::before {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  z-index: 3;
+  border-radius: calc(var(--w) * 0.16);
+  border: 2px solid var(--pg-coral);
+  box-shadow: 0 0 0 4px rgba(232, 101, 79, 0.16), 0 8px 18px rgba(35, 41, 65, 0.14);
+  opacity: 1;
+  pointer-events: none;
+  animation: activity-ring 2500ms var(--ease-out) both;
+}
+
+.pc.is-activity--swap::before {
+  border-color: var(--pg-ink);
+  box-shadow: 0 0 0 4px rgba(35, 41, 65, 0.14), 0 8px 18px rgba(35, 41, 65, 0.16);
+}
+
+/* Short label riding the table's top edge so "your bottom left <-> their
+   top right" is readable without uncovering either card. */
+.pg-activity {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  z-index: 30;
+  max-width: calc(100% - 24px);
+  padding: 6px 13px;
+  border-radius: 999px;
+  background: var(--pg-ink);
+  color: #fdfaf2;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: 0.01em;
+  text-align: center;
+  box-shadow: 0 10px 24px rgba(35, 41, 65, 0.24);
+  pointer-events: none;
+  opacity: 1;
+  transform: translate(-50%, -50%);
+  animation: activity-callout 2500ms var(--ease-out) both;
+}
+
 .pc--draggable {
   cursor: grab;
   touch-action: none;
@@ -1579,6 +1628,41 @@ body.is-dragging-card {
   }
 }
 
+@keyframes activity-ring {
+  0% {
+    opacity: 0;
+    transform: scale(0.94);
+  }
+  8% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  84% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.03);
+  }
+}
+
+@keyframes activity-callout {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) translateY(4px) scale(0.97);
+  }
+  7%,
+  88% {
+    opacity: 1;
+    transform: translate(-50%, -50%) translateY(0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) translateY(-3px) scale(0.99);
+  }
+}
+
 @keyframes think {
   0%,
   60%,
@@ -1790,6 +1874,11 @@ body.is-dragging-card {
   .pg-peek__grid .pc {
     --w: 58px;
   }
+
+  .pg-activity {
+    padding: 5px 11px;
+    font-size: 10.5px;
+  }
 }
 
 /* Narrow phones: keep the top bar inside the screen so the layout viewport
@@ -1833,9 +1922,15 @@ body.is-dragging-card {
   .pc.is-target::after,
   .pc.is-deal,
   .pc.is-flash::before,
+  .pc.is-activity::before,
+  .pg-activity,
   .pg-racebar i,
   .pg-thinking i {
     animation: none;
+  }
+
+  .pc.is-activity {
+    transform: none;
   }
 
   .pc.is-clickable:hover,

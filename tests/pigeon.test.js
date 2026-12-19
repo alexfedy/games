@@ -275,18 +275,82 @@ test("a wrong slam returns the card and adds a penalty from the draw pile", () =
   assert.equal(s.penaltyFlash.card.kind, "meatball");
 });
 
-test("the rat bounces home and you keep the drawn card", () => {
+test("a Rat in your scene can't be swapped out, and trying marks it known", () => {
   const s = fakeState();
   s.turn = 0;
   s.phase = "draw";
-  s.players[0].scene = [e(rat())];
+  s.players[0].scene = [e(rat()), e(witness(4))];
   s.draw = [witness(2), witness(3)];
   Engine.draw(s, "draw");
-  Engine.swap(s, 0);
-  assert.equal(s.phase, "end");
+  const logBefore = s.log.length;
+  const res = Engine.swap(s, 0);
+  assert.equal(res.ok, false);
+  assert.equal(res.reason, "rat-locked");
+  assert.equal(s.phase, "swap"); // still holding the drawn card, no penalty
+  assert.equal(s.drawn.wv, 3);
   assert.equal(s.players[0].scene.length, 2);
-  assert.ok(s.players[0].scene.some((x) => x.card.kind === "rat"));
-  assert.equal(s.play.length, 0);
+  assert.equal(s.players[0].scene[0].card.kind, "rat");
+  assert.equal(s.players[0].scene[0].known[0], true); // now memorised
+  assert.equal(s.log.length, logBefore + 1);
+  assert.match(s.log[s.log.length - 1].text, /Rat/);
+
+  // another slot is still legal
+  const next = Engine.swap(s, 1);
+  assert.equal(next.ok, true);
+  assert.equal(s.players[0].scene[0].card.kind, "rat");
+  assert.equal(s.players[0].scene[1].card.wv, 3);
+  assert.equal(s.phase, "end");
+});
+
+test("a client view can apply its own swap optimistically without seeing the outgoing card", () => {
+  const s = fakeState();
+  s.turn = 0;
+  s.phase = "draw";
+  s.players[0].scene = [e(witness(9)), e(witness(4))];
+  s.players[1].scene = [e(witness(2)), e(witness(3))];
+  s.draw = [witness(7)];
+  Engine.draw(s, "draw");
+  const view = Engine.viewFor(s, 0);
+  assert.equal(view.players[0].scene[0].card.hidden, true); // own slot not memorised
+  const res = Engine.swap(view, 0);
+  assert.equal(res.ok, true);
+  assert.equal(view.phase, "end");
+  assert.equal(view.players[0].scene[0].card.wv, 7);
+  assert.equal(view.drawn, null);
+  // the authoritative state is untouched; the server's view settles the race
+  assert.equal(s.phase, "swap");
+  assert.equal(s.players[0].scene[0].card.wv, 9);
+});
+
+test("the bot never picks a Rat to swap out, known or unknown", () => {
+  const s = fakeState();
+  s.turn = 1;
+  s.phase = "swap";
+  s.drawn = witness(2);
+  s.players[1].scene = [e(rat()), e(rat())];
+  s.players[1].scene[0].known[1] = true;
+  assert.equal(Engine.botSwapChoice(s, "easy"), -1);
+  assert.equal(Engine.botSwapChoice(s, "medium"), -1);
+  assert.equal(Engine.botSwapChoice(s, "hard"), -1);
+});
+
+test("drawing the Rat and swapping it in puts the Rat in your scene", () => {
+  const s = fakeState();
+  s.turn = 0;
+  s.phase = "draw";
+  s.players[0].scene = [e(witness(9))];
+  s.players[1].scene = [];
+  s.draw = [witness(3), rat()]; // the Rat sits on top of the draw pile
+  const drew = Engine.draw(s, "draw");
+  assert.equal(drew.card.kind, "rat");
+  const res = Engine.swap(s, 0);
+  assert.equal(res.ok, true);
+  assert.equal(res.event, "race");
+  assert.equal(s.race, null); // the swapped-out 9 has no match
+  assert.equal(s.phase, "end");
+  assert.equal(s.players[0].scene.length, 1);
+  assert.equal(s.players[0].scene[0].card.kind, "rat");
+  assert.equal(s.play[s.play.length - 1].wv, 9);
 });
 
 test("kingpin removes the chosen card from your scene for good", () => {
@@ -369,6 +433,209 @@ test("a tie on points falls back to fewest cards", () => {
   Engine.reveal(s);
   assert.equal(s.result.winner, 1);
   assert.equal(s.result.tiebreak, true);
+});
+
+test("an empty draw pile refills from the play pile, keeping the top card in place", () => {
+  const s = fakeState();
+  s.turn = 0;
+  s.phase = "draw";
+  s.players[0].scene = [e(witness(9)), e(witness(4))];
+  s.play = [witness(2), witness(3), witness(5)]; // top of pile is the 5
+  s.draw = [witness(6)];
+
+  const r = Engine.draw(s, "draw");
+  assert.equal(r.ok, true);
+  assert.equal(r.card.wv, 6);
+  assert.equal(r.refilled, true);
+  assert.equal(s.play.length, 1);
+  assert.equal(s.play[0].wv, 5); // the top play card stayed put
+  assert.deepEqual(s.draw.map((c) => c.wv).sort(), [2, 3]);
+  // scenes were never touched
+  assert.deepEqual(s.players[0].scene.map((x) => x.card.wv), [9, 4]);
+});
+
+test("a one-card play pile is shuffled back in too and eliminated cards stay gone", () => {
+  const s = fakeState();
+  s.turn = 0;
+  s.phase = "draw";
+  s.players[0].scene = [e(witness(9)), e(witness(4))];
+  s.players[1].scene = [e(witness(8))];
+  s.play = [power("bamboozle", 5)];
+  s.draw = [witness(6)];
+
+  const r = Engine.draw(s, "draw");
+  assert.equal(r.ok, true);
+  assert.equal(s.play.length, 0);
+  assert.equal(s.draw.length, 1);
+  assert.equal(s.draw[0].kind, "bamboozle");
+
+  // an eliminated card is not in any pile, so a later refill cannot bring it back
+  const s2 = fakeState();
+  s2.players[0].scene = [e(witness(9)), e(witness(4))];
+  s2.players[1].scene = [];
+  s2.phase = "effect";
+  s2.effect = { kind: "kingpin", step: "choose", mode: null };
+  const gone = Engine.eliminate(s2, 0, 0, 0);
+  assert.equal(gone.card.wv, 9);
+  s2.phase = "draw";
+  s2.draw = [witness(6)];
+  s2.play = [witness(2), witness(3)];
+  Engine.draw(s2, "draw");
+  const all = s2.draw.concat(s2.play, s2.players[0].scene.map((x) => x.card));
+  assert.equal(all.some((c) => c.wv === 9), false);
+});
+
+test("a wrong slam pulls its penalty through the refilled draw pile", () => {
+  const s = fakeState();
+  s.turn = 0;
+  s.phase = "race";
+  s.race = { wv: 7, card: witness(7), resolved: false };
+  s.players[0].scene = [e(witness(3))];
+  s.players[1].scene = [e(witness(4))];
+  s.draw = [];
+  s.play = [witness(2), witness(5)]; // top 5 stays on the pile
+  const res = Engine.slam(s, 0, 0, 0); // slaps a 3 for a 7: wrong
+  assert.equal(res.ok, false);
+  assert.equal(res.penalty.wv, 2); // the only shuffled card, drawn as penalty
+  // the top card stayed put until the penalty drew it; then it was alone and shuffled in
+  assert.equal(s.play.length, 0);
+  assert.equal(s.draw.length, 1);
+  assert.equal(s.draw[0].wv, 5);
+  assert.equal(s.players[0].scene[1].card.wv, 2);
+});
+
+test("emptying your scene on a slam wins the hand on the spot", () => {
+  const s = fakeState();
+  s.turn = 0;
+  s.phase = "draw";
+  s.players[0].scene = [e(witness(7))];
+  s.players[1].scene = [e(witness(4))];
+  s.draw = [witness(2), witness(7)]; // drawn card is the 7
+
+  Engine.draw(s, "draw");
+  Engine.swap(s, 0); // replaces the 7 with the drawn 7, plays a 7: race
+  assert.equal(s.phase, "race");
+  assert.equal(s.race.wv, 7);
+
+  const res = Engine.slam(s, 0, 0, 0);
+  assert.equal(res.ok, true);
+  assert.equal(res.win, true);
+  assert.equal(s.phase, "over");
+  assert.equal(s.result.winner, 0);
+  assert.equal(s.result.reason, "empty");
+  assert.equal(s.result.counts[0], 0);
+  assert.equal(s.result.scores[0], 0);
+  assert.equal(s.result.scores[1], 4);
+});
+
+test("handing over your last card empties your scene and wins at once", () => {
+  const s = fakeState();
+  s.turn = 0;
+  s.phase = "draw";
+  s.players[0].scene = [e(witness(7))];
+  s.players[1].scene = [e(witness(7)), e(witness(4))];
+  s.draw = [witness(2), witness(3)]; // drawn card is the 3
+
+  Engine.draw(s, "draw");
+  Engine.swap(s, 0); // plays the 7: race on 7 (the Pigeon holds one)
+  assert.equal(s.phase, "race");
+  const slam = Engine.slam(s, 0, 1, 0); // take the Pigeon's 7, then give one back
+  assert.equal(slam.ok, true);
+  assert.ok(slam.give);
+  assert.equal(s.phase, "give");
+
+  const gave = Engine.give(s, 0, 0);
+  assert.equal(gave.ok, true);
+  assert.equal(gave.win, true);
+  assert.equal(s.phase, "over");
+  assert.equal(s.result.winner, 0);
+  assert.equal(s.result.reason, "empty");
+  assert.equal(s.result.counts[0], 0);
+  assert.equal(s.players[0].scene.length, 0);
+});
+
+test("eliminating your last card wins on the spot and effectEnd can't reopen play", () => {
+  const s = fakeState();
+  s.turn = 0;
+  s.phase = "effect";
+  s.effect = { kind: "kingpin", step: "choose", mode: null };
+  s.players[0].scene = [e(witness(9))];
+  s.players[1].scene = [e(witness(3))];
+
+  const res = Engine.eliminate(s, 0, 0, 0);
+  assert.equal(res.ok, true);
+  assert.equal(res.win, true);
+  assert.equal(s.phase, "over");
+  assert.equal(s.result.winner, 0);
+  assert.equal(s.result.reason, "empty");
+
+  Engine.effectEnd(s);
+  assert.equal(s.phase, "over");
+  assert.equal(s.effect, null);
+});
+
+test("a turn that somehow starts with an empty scene is already over", () => {
+  const s = fakeState();
+  s.turn = 0;
+  s.phase = "draw";
+  s.players[0].scene = [];
+  s.players[1].scene = [e(witness(3))];
+  Engine.beginTurn(s);
+  assert.equal(s.phase, "over");
+  assert.equal(s.result.winner, 0);
+  assert.equal(s.result.reason, "empty");
+});
+
+test("an opponent peek or swap exposes positions only, never card faces", () => {
+  const s = fakeState();
+  s.turn = 0;
+  s.phase = "effect";
+  s.effect = { kind: "bamboozle", step: "first" };
+  s.players[0].scene = [e(witness(7))];
+  s.players[1].scene = [e(rat()), e(witness(4))];
+
+  const peeked = Engine.peek(s, 0, 1, 0);
+  assert.equal(peeked.ok, true);
+  assert.equal(s.activity.kind, "peek");
+  const victim = Engine.viewFor(s, 1); // seat 1 is the one whose Rat was peeked
+  assert.deepEqual(victim.activity, {
+    seq: s.activity.seq,
+    kind: "peek",
+    by: 1,
+    owner: 0,
+    index: 0,
+  });
+  const peekedFace = victim.players[0].scene[0];
+  assert.equal(peekedFace.card.hidden, true); // the peeker's knowledge stays theirs
+  assert.equal(JSON.stringify(victim.activity).includes("rat"), false);
+  const peekRow = victim.log[victim.log.length - 1];
+  assert.equal(peekRow.who, 1);
+  assert.deepEqual(peekRow.peek, { owner: 0, index: 0 });
+
+  const swap = fakeState();
+  swap.turn = 0;
+  swap.phase = "effect";
+  swap.effect = { kind: "bamboozle", step: "first" };
+  swap.players[0].scene = [e(witness(7))];
+  swap.players[1].scene = [e(rat()), e(witness(4))];
+  Engine.effectSwap(swap, { owner: 0, index: 0 }, { owner: 1, index: 1 });
+  const viewer = Engine.viewFor(swap, 0);
+  assert.deepEqual(viewer.activity, {
+    seq: swap.activity.seq,
+    kind: "swap",
+    by: 0,
+    a: { owner: 0, index: 0 },
+    b: { owner: 1, index: 1 },
+  });
+  // seat 0 has never seen seat 1's Rat: it is still hidden everywhere in the view
+  assert.equal(viewer.players[1].scene[0].card.hidden, true);
+  const text = JSON.stringify({ activity: viewer.activity, log: viewer.log });
+  assert.equal(/"rat"|"witness"|"wv"/.test(text), false);
+  const swapRow = viewer.log[viewer.log.length - 1];
+  assert.deepEqual(swapRow.swap, [
+    { owner: 0, index: 0 },
+    { owner: 1, index: 1 },
+  ]);
 });
 
 test("full random game terminates and yields a result", () => {

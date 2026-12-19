@@ -98,8 +98,12 @@
     return JSON.parse(JSON.stringify(state));
   }
 
-  function log(state, who, text) {
-    state.log.push({ who: who, text: text, turn: state.round });
+  function log(state, who, text, extra) {
+    var row = { who: who, text: text, turn: state.round };
+    if (extra) {
+      for (var k in extra) row[k] = extra[k];
+    }
+    state.log.push(row);
     if (state.log.length > 60) state.log.shift();
   }
 
@@ -172,6 +176,8 @@
       givePending: null,
       openingLeft: 2,
       openingLeftBy: opts.online ? [2, 2] : [2, 0],
+      activity: null,
+      activitySeq: 0,
       online: !!opts.online,
     };
 
@@ -215,11 +221,12 @@
 
     var player = state.players[state.turn];
     if (player.scene.length === 0) {
-      log(state, state.turn, "Nothing left to hide — forced to knock.");
-      knock(state);
+      // An empty scene is already a win, even if it somehow reaches a turn.
+      emptyWin(state, state.turn);
       return state;
     }
-    if (!state.draw.length && !canTakeFromPlay(state)) {
+    refillDraw(state);
+    if (!state.draw.length && !state.play.length) {
       log(state, state.turn, "Both piles are dead — forced to knock.");
       knock(state);
     }
@@ -235,15 +242,61 @@
     return top.kind === "witness" || top.kind === "meatball";
   }
 
+  function shuffleRandom(list) {
+    for (var i = list.length - 1; i > 0; i--) {
+      var j = Math.floor(Math.random() * (i + 1));
+      var t = list[i];
+      list[i] = list[j];
+      list[j] = t;
+    }
+    return list;
+  }
+
+  // The draw pile ran dry: keep the top play-pile card where it is and shuffle
+  // the rest back into the draw pile. If only one card is left there, shuffle
+  // that too. Eliminated cards are already gone, and scenes are never touched.
+  function refillDraw(state) {
+    if (state.draw.length || !state.play.length) return false;
+    var cards;
+    if (state.play.length === 1) {
+      cards = [state.play.pop()];
+    } else {
+      var top = state.play[state.play.length - 1];
+      cards = state.play.slice(0, -1);
+      state.play = [top];
+    }
+    shuffleRandom(cards);
+    for (var i = 0; i < cards.length; i++) state.draw.push(cards[i]);
+    log(state, -1, "The draw pile is empty \u2014 the play pile is shuffled back in.");
+    return true;
+  }
+
+  // Take the next card the deck owes, refilling from the play pile when the
+  // draw pile runs dry. Whatever comes out, refill straight away once the draw
+  // pile empties again, so the pile never sits at zero while the play pile
+  // still holds cards.
+  function pullDraw(state) {
+    if (!state.draw.length) refillDraw(state);
+    if (!state.draw.length) return null;
+    var card = state.draw.pop();
+    if (!state.draw.length) refillDraw(state);
+    return card;
+  }
+
   function draw(state, from) {
     if (state.phase !== "draw") return { ok: false, reason: "not-your-turn-to-draw" };
     var card;
+    var refilled = false;
     if (from === "play") {
       if (!canTakeFromPlay(state)) return { ok: false, reason: "play-pile-blocked" };
       card = state.play.pop();
     } else {
+      if (!state.draw.length && state.play.length) refilled = refillDraw(state);
       if (!state.draw.length) return { ok: false, reason: "draw-pile-empty" };
       card = state.draw.pop();
+      if (!state.draw.length && state.play.length) {
+        refilled = refillDraw(state) || refilled;
+      }
     }
     state.drawn = card;
     state.phase = "swap";
@@ -252,7 +305,7 @@
       state.turn,
       "Drew " + (from === "play" ? "from the play pile" : "from the draw pile") + "."
     );
-    return { ok: true, card: card };
+    return { ok: true, card: card, refilled: refilled };
   }
 
   function swap(state, index) {
@@ -261,6 +314,14 @@
     if (index < 0 || index >= player.scene.length) return { ok: false, reason: "bad-slot" };
 
     var gone = player.scene[index];
+    // The Rat stays put: a swap attempt is rejected with no board change, but
+    // the player now knows that card for sure and may pick another slot.
+    if (gone.card.kind === "rat") {
+      gone.known[state.turn] = true;
+      log(state, state.turn, "Tries to swap out the Rat \u2014 it has to stay.");
+      return { ok: false, reason: "rat-locked", index: index };
+    }
+
     var incoming = entry(state.drawn);
     incoming.known[state.turn] = true; // you know what you just placed
     player.scene[index] = incoming;
@@ -326,6 +387,13 @@
       log(state, state.turn, "Keeps the drawn card as the Rat runs home.");
       state.phase = "end";
       return { ok: true, event: "rat", card: card };
+    }
+
+    if (card.hidden) {
+      // Optimistic client swaps can't see the card leaving the scene. Leave
+      // the outcome to the server's answer instead of guessing a race.
+      state.phase = "end";
+      return { ok: true, event: "end", card: card };
     }
 
     state.play.push(card);
@@ -399,11 +467,8 @@
 
     if (!match) {
       // wrong card: put it back and take a penalty from the draw pile
-      var penalty = null;
-      if (state.draw.length) {
-        penalty = state.draw.pop();
-        state.players[who].scene.push(entry(penalty));
-      }
+      var penalty = pullDraw(state);
+      if (penalty) state.players[who].scene.push(entry(penalty));
       state.penaltyFlash = { player: who, card: penalty };
       log(
         state,
@@ -419,14 +484,19 @@
     state.play.push(card);
     state.race = null;
     log(state, who, "Matched the " + matchLabel(card) + ".");
-    state.phase = "end";
 
     if (owner !== who) {
-      // you took it from their scene: hand one of yours back
+      // you took it from their scene: hand one of yours back. Their scene is
+      // only short by one until the replacement lands, so it can't win yet.
       state.givePending = { from: who, to: owner };
       state.phase = "give";
       return { ok: true, event: "slam", card: card, give: { from: who, to: owner } };
     }
+    // matched your own card: an empty scene wins on the spot
+    if (emptyWin(state, who)) {
+      return { ok: true, event: "slam", card: card, win: true };
+    }
+    state.phase = "end";
     return { ok: true, event: "slam", card: card };
   }
 
@@ -448,6 +518,8 @@
     state.givePending = null;
     state.phase = "end";
     log(state, from, "Hands a card over as replacement.");
+    // Handing over your last card empties your scene: that wins at once.
+    if (emptyWin(state, from)) return { ok: true, to: to, win: true };
     return { ok: true, to: to };
   }
 
@@ -458,7 +530,14 @@
     if (!scene[index]) return { ok: false, reason: "no-card" };
     scene[index].known[who] = true;
     state.peeked = { player: who, owner: owner, index: index, card: scene[index].card };
-    log(state, who, "Peeks at a card.");
+    state.activity = {
+      seq: ++state.activitySeq,
+      kind: "peek",
+      by: who,
+      owner: owner,
+      index: index,
+    };
+    log(state, who, "Peeks at a card.", { peek: { owner: owner, index: index } });
     return { ok: true, card: scene[index].card };
   }
 
@@ -487,13 +566,25 @@
     if (!ea || !eb) return { ok: false, reason: "no-card" };
     state.players[a.owner].scene[a.index] = eb;
     state.players[b.owner].scene[b.index] = ea;
-    log(state, state.turn, "Swaps two cards.");
+    state.activity = {
+      seq: ++state.activitySeq,
+      kind: "swap",
+      by: state.turn,
+      a: { owner: a.owner, index: a.index },
+      b: { owner: b.owner, index: b.index },
+    };
+    log(state, state.turn, "Swaps two cards.", {
+      swap: [
+        { owner: a.owner, index: a.index },
+        { owner: b.owner, index: b.index },
+      ],
+    });
     return { ok: true };
   }
 
   function effectEnd(state) {
     state.effect = null;
-    state.phase = "end";
+    if (state.phase !== "over") state.phase = "end";
     return { ok: true };
   }
 
@@ -504,14 +595,16 @@
     // The eliminated card leaves the table for good; it is not replaced.
     scene.splice(index, 1);
     log(state, who, "Eliminates a card with Kingpin.");
-    return { ok: true, card: card };
+    // Eliminating the last card in a scene empties it: that wins at once.
+    var win = emptyWin(state, owner);
+    return { ok: true, card: card, win: win };
   }
 
   function kingpinDrop(state, to, index) {
     if (state.effect && state.effect.kind === "kingpin") {
       // add the top draw card to another player's scene
-      if (!state.draw.length) return { ok: false, reason: "empty-draw" };
-      var card = state.draw.pop();
+      var card = pullDraw(state);
+      if (!card) return { ok: false, reason: "empty-draw" };
       state.players[to].scene.push(entry(card));
       log(
         state,
@@ -583,15 +676,39 @@
     return total;
   }
 
-  function reveal(state) {
+  // Lock in the final scores and close the hand. `reason` is null for a
+  // knock/reveal finish or "empty" when a scene was cleared.
+  function closeHand(state, winner, tiebreak, reason) {
+    var a = score(state, 0);
+    var b = score(state, 1);
     state.knockedBy = null;
+    state.turnsLeft = 0;
+    state.drawn = null;
+    state.swapped = null;
+    state.race = null;
+    state.effect = null;
+    state.peeked = null;
+    state.givePending = null;
     state.phase = "over";
+    state.result = {
+      scores: [a, b],
+      counts: [state.players[0].scene.length, state.players[1].scene.length],
+      winner: winner,
+      tiebreak: !!tiebreak,
+      reason: reason || null,
+    };
+    return state;
+  }
+
+  function reveal(state) {
     var a = score(state, 0);
     var b = score(state, 1);
     var winner = null;
+    var tiebreak = false;
     if (a < b) winner = 0;
     else if (b < a) winner = 1;
     else {
+      tiebreak = true;
       var ca = state.players[0].scene.length;
       var cb = state.players[1].scene.length;
       if (ca < cb) winner = 0;
@@ -603,13 +720,18 @@
         else if (lb < la) winner = 1;
       }
     }
-    state.result = {
-      scores: [a, b],
-      counts: [state.players[0].scene.length, state.players[1].scene.length],
-      winner: winner,
-      tiebreak: a === b,
-    };
-    return state;
+    return closeHand(state, winner, tiebreak, null);
+  }
+
+  // A player's scene is empty: the hand ends right there and that player wins,
+  // whatever the points say. Nothing else is scored after this.
+  function emptyWin(state, who) {
+    if (!state || state.phase === "over") return false;
+    if (who !== 0 && who !== 1) return false;
+    if (!state.players[who] || state.players[who].scene.length !== 0) return false;
+    closeHand(state, who, false, "empty");
+    log(state, who, "Emptied the scene — the hand is over.");
+    return true;
   }
 
   function lowest(state, idx) {
@@ -651,6 +773,7 @@
       v: state.v,
       online: true,
       seat: seat,
+      activitySeq: state.activitySeq,
       phase: state.phase,
       round: state.round,
       turn: state.turn === seat ? 0 : 1,
@@ -682,13 +805,41 @@
         : 0,
       result: null,
       log: state.log.map(function (row) {
-        return {
+        var out = {
           who: row.who === -1 ? -1 : row.who === seat ? 0 : 1,
           text: row.text,
           turn: row.turn,
         };
+        // Position-only descriptions travel with the log line; card faces
+        // never do.
+        if (row.peek) {
+          out.peek = {
+            owner: row.peek.owner === seat ? 0 : 1,
+            index: row.peek.index,
+          };
+        }
+        if (row.swap) {
+          out.swap = row.swap.map(function (pos) {
+            return { owner: pos.owner === seat ? 0 : 1, index: pos.index };
+          });
+        }
+        return out;
       }),
     };
+
+    // The latest peek/swap as positions only (seat-relative, never a face).
+    if (state.activity) {
+      var act = state.activity;
+      var shown = { seq: act.seq, kind: act.kind, by: act.by === seat ? 0 : 1 };
+      if (act.kind === "peek") {
+        shown.owner = act.owner === seat ? 0 : 1;
+        shown.index = act.index;
+      } else if (act.kind === "swap") {
+        shown.a = { owner: act.a.owner === seat ? 0 : 1, index: act.a.index };
+        shown.b = { owner: act.b.owner === seat ? 0 : 1, index: act.b.index };
+      }
+      view.activity = shown;
+    }
 
     for (var i = 0; i < state.draw.length; i++) view.draw.push(HIDDEN);
 
@@ -744,6 +895,7 @@
             ? 0
             : 1,
         tiebreak: state.result.tiebreak,
+        reason: state.result.reason || null,
       };
     }
 
@@ -799,7 +951,8 @@
     var best = null;
 
     scene.forEach(function (e, i) {
-      if (!e.known[1]) return;
+      // A Rat already in the scene can never be swapped out.
+      if (!e.known[1] || e.card.kind === "rat") return;
       var pr = playPriority(e.card, state);
       if (!best || pr > best.priority) best = { index: i, priority: pr };
     });
@@ -810,14 +963,15 @@
     // otherwise dig into an unknown slot (gamble), sometimes at random
     var unknown = [];
     scene.forEach(function (e, i) {
-      if (!e.known[1]) unknown.push(i);
+      if (!e.known[1] && e.card.kind !== "rat") unknown.push(i);
     });
     if (unknown.length && prof.greedy < 0.9) {
       return unknown[prof.greedy > 0.5 ? unknown.length - 1 : 0];
     }
     if (best) return best.index;
     if (unknown.length) return unknown[unknown.length - 1];
-    return scene.length - 1;
+    // -1: every slot it could swap out is a Rat (or its scene is empty)
+    return -1;
   }
 
   // would the bot rather play the drawn card than swap it in?
@@ -925,6 +1079,8 @@
     kingpinDrop: kingpinDrop,
     endTurn: endTurn,
     knock: knock,
+    emptyWin: emptyWin,
+    refillDraw: refillDraw,
     score: score,
     scoreOfCard: scoreOfCard,
     reveal: reveal,

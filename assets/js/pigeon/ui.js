@@ -214,6 +214,44 @@
     return "row " + (Math.floor(i / 2) + 1) + (i % 2 ? " right" : " left");
   }
 
+  // Positions are always seat-relative in a view: 0 is you, 1 is the Pigeon.
+  function activitySlot(owner, index) {
+    return (owner === 0 ? "your " : "their ") + slotName(index);
+  }
+
+  // A log row for a peek or swap says where it happened, never what was seen.
+  function activityLogText(row) {
+    if (row.peek) {
+      return "Peeks at " + activitySlot(row.peek.owner, row.peek.index) + ".";
+    }
+    if (row.swap && row.swap.length === 2) {
+      return (
+        "Swaps " +
+        activitySlot(row.swap[0].owner, row.swap[0].index) +
+        " \u2194 " +
+        activitySlot(row.swap[1].owner, row.swap[1].index) +
+        "."
+      );
+    }
+    return row.text;
+  }
+
+  function activityLabel(act) {
+    if (!act) return "";
+    if (act.kind === "peek") {
+      return "Pigeon peeks at " + activitySlot(act.owner, act.index);
+    }
+    if (act.kind === "swap" && act.a && act.b) {
+      return (
+        "Pigeon swaps " +
+        activitySlot(act.a.owner, act.a.index) +
+        " \u2194 " +
+        activitySlot(act.b.owner, act.b.index)
+      );
+    }
+    return "";
+  }
+
   function cardNode(owner, index) {
     return document.querySelector(
       '.pc[data-zone="scene"][data-owner="' + owner + '"][data-index="' + index + '"]'
@@ -636,7 +674,12 @@
       .forEach(function (row) {
         var who = row.who === 0 ? "You" : row.who === 1 ? "Pigeon" : "\u2014";
         el.log.appendChild(
-          h("div", null, h("b", { text: who }), h("span", { text: logText(row.who, row.text) }))
+          h(
+            "div",
+            null,
+            h("b", { text: who }),
+            h("span", { text: logText(row.who, activityLogText(row)) })
+          )
         );
       });
   }
@@ -1098,6 +1141,39 @@
 
     var st = save.pigeon || {};
     el.record.textContent = (st.wins || 0) + "\u2013" + (st.losses || 0);
+    if (!online) syncSoloActivity();
+    paintActivityMarks();
+  }
+
+  // Ring the slots an opponent just peeked at or swapped between. Only slots
+  // are marked; the cards stay face down until their owner looks at them.
+  var activityMark = null;
+  var activityTimer = null;
+  var soloActivitySeq = 0;
+
+  function paintActivityMarks() {
+    document.querySelectorAll(".pc.is-activity").forEach(function (node) {
+      node.classList.remove("is-activity", "is-activity--peek", "is-activity--swap");
+    });
+    if (!activityMark) return;
+    var act = activityMark;
+    if (act.kind === "peek") {
+      var one = cardNode(act.owner, act.index);
+      if (one) one.classList.add("is-activity", "is-activity--peek");
+    } else if (act.kind === "swap" && act.a && act.b) {
+      [act.a, act.b].forEach(function (pos) {
+        var node = cardNode(pos.owner, pos.index);
+        if (node) node.classList.add("is-activity", "is-activity--swap");
+      });
+    }
+  }
+
+  function syncSoloActivity() {
+    var act = game && game.activity;
+    if (!act || typeof act.seq !== "number" || act.seq <= soloActivitySeq) return;
+    soloActivitySeq = act.seq;
+    if (act.by === 1) showActivityMark(act);
+    else clearActivityMark();
   }
 
   /* ------------------------------- animation ------------------------------- */
@@ -1419,7 +1495,9 @@
   function finishEffect() {
     if (busy || !game || game.phase !== "effect") return;
     if (online) {
-      onlineSend({ type: "effectEnd" });
+      onlineSend({ type: "effectEnd" }, function () {
+        E.effectEnd(game);
+      });
       return;
     }
     kingpinMode = null;
@@ -1432,7 +1510,10 @@
   function skipToSwap() {
     if (busy || !game || game.phase !== "effect" || !game.effect) return;
     if (online) {
-      onlineSend({ type: "effectPeekDone" });
+      selection = null;
+      onlineSend({ type: "effectPeekDone" }, function () {
+        E.effectPeekDone(game);
+      });
       return;
     }
     E.effectPeekDone(game);
@@ -1443,7 +1524,11 @@
   function plantOnPigeon() {
     if (busy || !game || game.phase !== "effect" || !game.effect || game.effect.kind !== "kingpin") return;
     if (online) {
-      onlineSend({ type: "plant" });
+      onlineSend({ type: "plant" }, function () {
+        var r = E.kingpinDrop(game, 1);
+        E.effectEnd(game);
+        return r;
+      });
       return;
     }
     var drawRect = rectOf("#draw-btn .pc");
@@ -1479,7 +1564,12 @@
     drawFlight = { card: res.card, from: fromRect };
     render();
     animateDrawFlight();
-    toast("You drew " + cardLabel(res.card) + ".");
+    toast(
+      (res.refilled ? "Draw pile refilled from the play pile. " : "") +
+        "You drew " +
+        cardLabel(res.card) +
+        "."
+    );
   }
 
   function animateDrawFlight() {
@@ -1528,7 +1618,15 @@
 
     if (online) {
       pickMode = false;
-      onlineSend({ type: "swap", index: index });
+      var sent = onlineSend({ type: "swap", index: index }, function () {
+        return E.swap(game, index);
+      });
+      if (sent && sent.local && !sent.local.ok && sent.local.reason === "rat-locked") {
+        pickMode = true;
+        toast("The Rat has to stay \u2014 pick another card.");
+        render();
+        flashScene(0, index);
+      }
       return;
     }
 
@@ -1538,6 +1636,19 @@
     var sourceRect = fromRect || drawnRect();
 
     var res = E.swap(game, index);
+    // The Rat can't leave the scene. The attempt marks it known and logs it,
+    // then the player is still picking a slot to replace.
+    if (!res.ok) {
+      if (res.reason === "rat-locked") {
+        pickMode = true;
+        render();
+        toast("The Rat has to stay \u2014 pick another card.");
+        flashScene(0, index);
+      } else {
+        render();
+      }
+      return;
+    }
     pickMode = false;
     render();
 
@@ -1562,7 +1673,9 @@
 
     if (online) {
       pickMode = false;
-      onlineSend({ type: "discard" });
+      onlineSend({ type: "discard" }, function () {
+        return E.discard(game);
+      });
       return;
     }
 
@@ -1632,7 +1745,9 @@
 
     if (game.phase === "give" && game.givePending && game.givePending.from === 0 && owner === 0) {
       if (online) {
-        onlineSend({ type: "give", index: index });
+        onlineSend({ type: "give", index: index }, function () {
+          return E.give(game, 0, index);
+        });
         return;
       }
       var node = cardNode(0, index);
@@ -1660,10 +1775,15 @@
       if (eff.kind === "kingpin") {
         if (kingpinMode !== "eliminate" || owner !== 0) return;
         kingpinMode = null;
-        onlineSend({ type: "eliminate", index: index });
+        onlineSend({ type: "eliminate", index: index }, function () {
+          var r = E.eliminate(game, 0, 0, index);
+          E.effectEnd(game);
+          return r;
+        });
         return;
       }
       if (eff.kind === "peek" || (eff.kind === "vendetta" && eff.step === "peek")) {
+        // The card only turns up when the server says which one it was.
         onlineSend({ type: "peek", owner: owner, index: index });
         return;
       }
@@ -1678,13 +1798,20 @@
         return;
       }
       var firstPick = selection[0];
+      var secondPick = { owner: owner, index: index };
       selection = null;
-      render();
-      onlineSend({
-        type: "effectSwap",
-        a: { owner: firstPick.owner, index: firstPick.index },
-        b: { owner: owner, index: index },
-      });
+      onlineSend(
+        {
+          type: "effectSwap",
+          a: { owner: firstPick.owner, index: firstPick.index },
+          b: { owner: secondPick.owner, index: secondPick.index },
+        },
+        function () {
+          var r = E.effectSwap(game, firstPick, secondPick);
+          E.effectEnd(game);
+          return r;
+        }
+      );
       return;
     }
 
@@ -1772,7 +1899,9 @@
   function doKnock() {
     if (busy || !game || game.phase !== "draw" || game.turn !== 0) return;
     if (online) {
-      onlineSend({ type: "knock" });
+      onlineSend({ type: "knock" }, function () {
+        return E.knock(game);
+      });
       return;
     }
     E.knock(game);
@@ -1823,7 +1952,20 @@
     if (!game || game.phase !== "race") return;
     if (online) {
       if (busy || online.actionPending) return;
-      onlineSend({ type: "slam", owner: owner, index: index });
+      var targetEntry =
+        game.players[owner] && game.players[owner].scene
+          ? game.players[owner].scene[index]
+          : null;
+      // A known card can be settled on the spot; a gamble on a face-down card
+      // waits for the server, which is the only one who knows what it is.
+      var knownTarget = !!(targetEntry && targetEntry.card && !targetEntry.card.hidden);
+      if (knownTarget) {
+        onlineSend({ type: "slam", owner: owner, index: index }, function () {
+          return E.slam(game, 0, owner, index);
+        });
+      } else {
+        onlineSend({ type: "slam", owner: owner, index: index });
+      }
       return;
     }
     clearTimers();
@@ -1928,7 +2070,12 @@
   }
 
   function advance() {
-    if (!game || game.phase === "over") return;
+    if (!game) return;
+    // A move may already have ended the hand (an emptied scene wins at once).
+    if (game.phase === "over") {
+      finishGame();
+      return;
+    }
     E.endTurn(game);
     if (game.phase === "over") {
       finishGame();
@@ -1973,6 +2120,9 @@
     drawFlight = { card: res.card, from: sourceRect };
     render();
     animateDrawFlight();
+    if (res.refilled) {
+      toast("Draw pile refilled from the play pile.");
+    }
     botTimer = setTimeout(function () {
       botTimer = null;
       botNote = "Deciding what to do with it";
@@ -1995,6 +2145,14 @@
 
     var index = E.botSwapChoice(game, tier);
     if (!game.players[1].scene[index] || !game.drawn) {
+      // Every card it could swap out is a Rat (or the scene is empty): keep
+      // the drawn card and play it straight instead. Knocking isn't legal
+      // once the card is in hand.
+      if (game.drawn) {
+        botNote = "No legal swap \u2014 playing the drawn card instead";
+        botDitch();
+        return;
+      }
       botNote = "Nothing worth swapping \u2014 knocking";
       E.knock(game);
       busy = false;
@@ -2136,24 +2294,45 @@
       if (pick >= 0) E.peek(game, 1, 0, pick);
       E.effectPeekDone(game);
     } else if (eff.kind === "vendetta") {
+      // First beat: the peek, so the marked slot can be read before the
+      // swap changes the layout. Second beat: the two cards trade places.
       if (pick >= 0) E.peek(game, 1, 0, pick);
       E.effectPeekDone(game);
-      var pair = E.botSwapTargets(game, tier);
-      if (pair) {
-        var aRect = sceneRect(pair[0].owner, pair[0].index);
-        var bRect = sceneRect(pair[1].owner, pair[1].index);
-        var aCard = game.players[pair[0].owner].scene[pair[0].index]
-          ? game.players[pair[0].owner].scene[pair[0].index].card
-          : null;
-        var bCard = game.players[pair[1].owner].scene[pair[1].index]
-          ? game.players[pair[1].owner].scene[pair[1].index].card
-          : null;
-        E.effectSwap(game, pair[0], pair[1]);
+      botNote = "Vendetta \u2014 peeks first, then swaps two cards";
+      render();
+      botTimer = setTimeout(function () {
+        botTimer = null;
+        if (
+          !game ||
+          game.phase !== "effect" ||
+          !game.effect ||
+          game.effect.kind !== "vendetta"
+        ) {
+          busy = false;
+          return;
+        }
+        var pair = E.botSwapTargets(game, tier);
+        if (pair) {
+          var aRect = sceneRect(pair[0].owner, pair[0].index);
+          var bRect = sceneRect(pair[1].owner, pair[1].index);
+          var aCard = game.players[pair[0].owner].scene[pair[0].index]
+            ? game.players[pair[0].owner].scene[pair[0].index].card
+            : null;
+          var bCard = game.players[pair[1].owner].scene[pair[1].index]
+            ? game.players[pair[1].owner].scene[pair[1].index].card
+            : null;
+          E.effectSwap(game, pair[0], pair[1]);
+          render();
+          flyCard(aCard, aRect, bRect, { faceUp: false });
+          flyCard(bCard, bRect, aRect, { faceUp: false });
+        }
+        E.effectEnd(game);
+        busy = false;
+        botNote = "Ending its turn";
         render();
-        flyCard(aCard, aRect, bRect, { faceUp: false });
-        flyCard(bCard, bRect, aRect, { faceUp: false });
-      }
-      E.effectEnd(game);
+        scheduleAdvance(1050);
+      }, 1150);
+      return;
     } else if (eff.kind === "swap") {
       var pair2 = E.botSwapTargets(game, tier);
       if (pair2) {
@@ -2185,18 +2364,20 @@
 
   var ONLINE_KEY = "pigeon.online";
 
-  function apiPost(payload) {
+  function apiPost(payload, opts) {
     if (location.protocol === "file:") {
       var offline = new Error("Online play works on the live site.");
       offline.code = "offline";
       return Promise.reject(offline);
     }
-    return fetch("/api/pigeon", {
+    var init = {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
       cache: "no-store",
-    }).then(function (res) {
+    };
+    if (opts && opts.signal) init.signal = opts.signal;
+    return fetch("/api/pigeon", init).then(function (res) {
       return res
         .json()
         .catch(function () {
@@ -2225,6 +2406,7 @@
     if (code === "opening") return "Finish your two looks first.";
     if (code === "not-your-turn") return "It's the Pigeon's turn.";
     if (code === "race-over") return "Too slow \u2014 the race is over.";
+    if (code === "rat-locked") return "The Rat has to stay \u2014 pick another card.";
     if (code === "offline") return "Online play works on the live site.";
     return (err && err.message) || "Couldn't reach the table.";
   }
@@ -2265,14 +2447,18 @@
       paintedVersion: -1,
       waiting: info.waiting !== false,
       pollTimer: null,
+      pollAbort: null,
+      pollSeq: 0,
       actionPending: false,
       openingSeen: false,
       openingOpen: false,
       openingSig: null,
       openingFlipped: {},
       shown: {},
+      activitySeq: 0,
     };
     rememberOnline(online);
+    clearActivityMark();
 
     el.difficulty.hidden = true;
     el.recordBox.hidden = true;
@@ -2311,6 +2497,7 @@
       resultTimer = null;
     }
     forgetOnline();
+    clearActivityMark();
     online = null;
 
     document
@@ -2339,42 +2526,127 @@
     newGame({ start: true });
   }
 
-  function clearPoll() {
-    if (online && online.pollTimer) {
-      clearTimeout(online.pollTimer);
-      online.pollTimer = null;
+  function clearActivityMark() {
+    if (activityTimer) {
+      clearTimeout(activityTimer);
+      activityTimer = null;
+    }
+    activityMark = null;
+    var pill = document.getElementById("activity-callout");
+    if (pill) pill.remove();
+    document.querySelectorAll(".pc.is-activity").forEach(function (node) {
+      node.classList.remove("is-activity", "is-activity--peek", "is-activity--swap");
+    });
+  }
+
+  // Show where the Pigeon just peeked or swapped for a beat. No card faces
+  // travel with this — only positions, matching the log line.
+  function showActivityMark(act) {
+    if (!act) return;
+    clearActivityMark();
+    var label = activityLabel(act);
+    if (!label) return;
+    activityMark = act;
+    paintActivityMarks();
+    var table = document.getElementById("table");
+    if (table) {
+      table.appendChild(
+        h("div", {
+          class: "pg-activity",
+          id: "activity-callout",
+          role: "status",
+          text: label,
+        })
+      );
+    }
+    activityTimer = setTimeout(function () {
+      activityTimer = null;
+      clearActivityMark();
+    }, 2500);
+  }
+
+  function noteOnlineActivity(prev, view) {
+    if (!online || !view) return;
+    var act = view.activity || null;
+    var seq = act && typeof act.seq === "number" ? act.seq : 0;
+    if (!prev || (prev.phase === "over" && view.phase !== "over")) {
+      online.activitySeq = seq;
+      clearActivityMark();
+      return;
+    }
+    if (view.phase === "over") {
+      online.activitySeq = Math.max(online.activitySeq || 0, seq);
+      clearActivityMark();
+      return;
+    }
+    if (seq > (online.activitySeq || 0)) {
+      online.activitySeq = seq;
+      if (act.by === 1) showActivityMark(act);
+      else clearActivityMark();
     }
   }
 
+  function clearPoll() {
+    if (!online) return;
+    if (online.pollTimer) {
+      clearTimeout(online.pollTimer);
+      online.pollTimer = null;
+    }
+    if (online.pollAbort) {
+      var abort = online.pollAbort;
+      online.pollAbort = null;
+      try {
+        abort.abort();
+      } catch (err) {}
+    }
+    online.pollSeq = (online.pollSeq || 0) + 1;
+  }
+
+  // Park a long-poll for the next change. Clearing first cancels any request
+  // already waiting, so a tab only ever has one state request in flight.
   function schedulePoll(ms) {
     if (!online) return;
     clearPoll();
-    online.pollTimer = setTimeout(pollOnline, ms);
+    var session = online;
+    var seq = session.pollSeq;
+    session.pollTimer = setTimeout(function () {
+      pollOnline(seq);
+    }, ms);
   }
 
-  function onlinePollDelay() {
-    if (!game) return 700;
-    if (game.phase === "race") return 180;
-    if ((game.openingLeft || 0) > 0) return 700;
-    if ((game.openingOpponentLeft || 0) > 0) return 550;
-    if (game.phase === "over") return 2000;
-    if (game.turn === 1) return 420;
-    return 1500;
-  }
+  var ONLINE_WAIT_MS = 8000;
 
-  function pollOnline() {
-    if (!online) return;
+  function pollOnline(seq) {
+    if (!online || seq !== online.pollSeq) return;
     online.pollTimer = null;
     var session = online;
-    apiPost({ op: "state", code: session.code, token: session.token })
+    var ctrl = typeof AbortController === "function" ? new AbortController() : null;
+    session.pollAbort = ctrl;
+    apiPost(
+      {
+        op: "state",
+        code: session.code,
+        token: session.token,
+        since: session.version,
+        wait: ONLINE_WAIT_MS,
+      },
+      ctrl ? { signal: ctrl.signal } : null
+    )
       .then(function (res) {
-        if (!online || online !== session) return;
+        if (!online || online !== session || seq !== session.pollSeq) return;
+        session.pollAbort = null;
+        // An own move is in flight. Its answer reconciles the table and starts
+        // the next long-poll; applying a view now would undo the optimistic
+        // move under the player's fingers.
+        if (session.actionPending) return;
         applyOnlineResponse(res);
-        schedulePoll(onlinePollDelay());
+        if (online === session) schedulePoll(res.status === "waiting" ? 200 : 0);
       })
       .catch(function (err) {
-        if (!online || online !== session) return;
-        if (err.code === "not-found" || err.code === "bad-token") {
+        if (!online || online !== session || seq !== session.pollSeq) return;
+        session.pollAbort = null;
+        if (err && err.name === "AbortError") return;
+        if (err && (err.code === "not-found" || err.code === "bad-token")) {
           endOnline("That room has closed.");
           return;
         }
@@ -2382,11 +2654,28 @@
       });
   }
 
-  function onlineSend(action) {
-    if (!online || online.actionPending) return;
+  // Send one move. The optional local `apply` runs straight away so the table
+  // answers the player immediately; the server's view then replaces it, or
+  // the snapshot comes back if the move is refused.
+  function onlineSend(action, apply) {
+    if (!online || online.actionPending) return null;
     var session = online;
     session.actionPending = true;
     busy = true;
+    var snapshot = null;
+    var local = null;
+    var applied = false;
+    if (typeof apply === "function" && game) {
+      snapshot = E.clone(game);
+      try {
+        local = apply();
+        applied = true;
+      } catch (err) {
+        game = snapshot;
+        snapshot = null;
+        local = null;
+      }
+    }
     if (!session.openingOpen) render();
     apiPost({
       op: "action",
@@ -2397,24 +2686,58 @@
       .then(function (res) {
         if (!online || online !== session) return;
         session.actionPending = false;
-        applyOnlineResponse(res);
+        applyOnlineResponse(res, res.meta || null);
+        if (online === session) schedulePoll(0);
       })
       .catch(function (err) {
         if (!online || online !== session) return;
         session.actionPending = false;
-        busy = false;
-        if (err.code === "not-found" || err.code === "bad-token") {
+        if (err && (err.code === "not-found" || err.code === "bad-token")) {
           endOnline("That room has closed.");
           return;
         }
+        if (err && err.code === "rat-locked") {
+          // The server refused the swap but still remembered the Rat. Put the
+          // table back, mark that slot known, and let the player pick again.
+          if (snapshot) game = snapshot;
+          var idx = action && action.type === "swap" ? action.index : -1;
+          if (
+            idx >= 0 &&
+            game &&
+            game.players &&
+            game.players[0] &&
+            game.players[0].scene[idx]
+          ) {
+            game.players[0].scene[idx].known[0] = true;
+          }
+          selection = null;
+          kingpinMode = null;
+          busy = false;
+          pickMode = !!(game && game.phase === "swap" && game.turn === 0 && game.drawn);
+          toast("The Rat has to stay \u2014 pick another card.");
+          render();
+          if (idx >= 0) flashScene(0, idx);
+          schedulePoll(0);
+          return;
+        }
+        if (applied && snapshot) game = snapshot;
+        pickMode = false;
+        busy = false;
         toast(onlineError(err));
         render();
+        schedulePoll(0);
       });
+    return { sent: true, local: local };
   }
 
   function applyOnlineResponse(res, meta) {
     if (!online || !res) return;
     if (res.status === "waiting") {
+      // Track the room's version even while waiting; otherwise every poll
+      // would be answered at once against the stale version.
+      if (typeof res.version === "number" && res.version >= online.version) {
+        online.version = res.version;
+      }
       online.waiting = true;
       if (!document.querySelector("#online-modal")) showWaiting(online.code);
       return;
@@ -2440,9 +2763,14 @@
     var prev = game;
     var prevPhase = prev && prev.phase;
     game = view;
+    if (game.activitySeq == null) {
+      game.activitySeq = view.activity && typeof view.activity.seq === "number" ? view.activity.seq : 0;
+    }
 
     if (prevPhase === "over" && view.phase !== "over") {
       settled = false;
+      online.activitySeq = 0;
+      clearActivityMark();
       online.openingSeen = false;
       online.openingOpen = false;
       online.openingSig = null;
@@ -2488,6 +2816,7 @@
     // the table once when the modal closes.
     syncOnlineOpening();
     if (!online.openingOpen) render();
+    noteOnlineActivity(prev, view);
 
     if (view.phase === "over") finishGame();
   }
@@ -2509,7 +2838,14 @@
         setTimeout(function () {
           if (drawFlight && drawFlight.card === view.drawn) drawFlight = null;
         }, 600);
-        if (meta.card) toast("You drew " + cardLabel(meta.card) + ".");
+        if (meta.card) {
+          toast(
+            (meta.refilled ? "Draw pile refilled from the play pile. " : "") +
+              "You drew " +
+              cardLabel(meta.card) +
+              "."
+          );
+        }
       }
       return;
     }
@@ -3014,6 +3350,13 @@
     settled = true;
     clearTimers();
     busy = false;
+    if (game.result.reason === "empty") {
+      toast(
+        game.result.winner === 0
+          ? "Scene emptied \u2014 you win on the spot!"
+          : "The Pigeon's scene is empty \u2014 it wins on the spot."
+      );
+    }
 
     // online hands are between people: they don't touch the solo record
     if (!online) {
@@ -3044,12 +3387,22 @@
 
     var res = game.result;
     var title = res.winner === 0 ? "You win" : res.winner === 1 ? "Pigeon wins" : "Nobody wins";
-    var line =
-      res.winner == null
-        ? "Scores were level on points and cards, so the hand is dead."
-        : res.tiebreak
-        ? "Level on points \u2014 fewest cards broke the tie."
-        : "Lowest total takes the hand.";
+    var line;
+    if (res.reason === "empty") {
+      line =
+        res.winner === 0
+          ? "An empty scene wins at once \u2014 your scene was cleared."
+          : res.winner === 1
+          ? "An empty scene wins at once \u2014 the Pigeon's scene was cleared."
+          : "An empty scene wins at once.";
+    } else {
+      line =
+        res.winner == null
+          ? "Scores were level on points and cards, so the hand is dead."
+          : res.tiebreak
+          ? "Level on points \u2014 fewest cards broke the tie."
+          : "Lowest total takes the hand.";
+    }
 
     var wrap = h("div", { class: "modal" });
     var card = h("div", { class: "modal__card pg-result" });
@@ -3191,6 +3544,8 @@
     settled = false;
     drawFlight = null;
     shownEntries = new WeakSet();
+    soloActivitySeq = 0;
+    clearActivityMark();
 
     game = E.create({ rng: rng, first: 0 });
     save.pigeon = save.pigeon || {};
@@ -3201,6 +3556,78 @@
     render();
     if (opts.start) showStart();
     else showOpening();
+  }
+
+  /* ------------------------------ confirmations ------------------------------ */
+
+  function closeConfirm() {
+    var node = document.getElementById("confirm-modal");
+    if (node) node.remove();
+    document.removeEventListener("keydown", onConfirmKey);
+  }
+
+  function onConfirmKey(e) {
+    if (e.key === "Escape") closeConfirm();
+  }
+
+  function openConfirm(opts) {
+    closeConfirm();
+    var wrap = h("div", {
+      class: "modal pg-confirm",
+      id: "confirm-modal",
+      role: "dialog",
+      "aria-modal": "true",
+    });
+    var card = h("div", { class: "modal__card pg-choice__card" });
+    card.appendChild(h("h2", { text: opts.title }));
+    card.appendChild(h("p", { text: opts.body }));
+    var acts = h("div", { class: "pg-choice__actions" });
+    var end = h("button", {
+      class: "btn btn--danger",
+      type: "button",
+      text: opts.confirmLabel || "End game",
+    });
+    var keep = h("button", {
+      class: "btn btn--ghost",
+      type: "button",
+      text: opts.cancelLabel || "Keep playing",
+    });
+    end.addEventListener("click", function () {
+      closeConfirm();
+      if (opts.onConfirm) opts.onConfirm();
+    });
+    keep.addEventListener("click", function () {
+      closeConfirm();
+      if (opts.onCancel) opts.onCancel();
+    });
+    acts.appendChild(end);
+    acts.appendChild(keep);
+    card.appendChild(acts);
+    wrap.appendChild(card);
+    wrap.addEventListener("click", function (e) {
+      if (e.target === wrap) closeConfirm();
+    });
+    document.body.appendChild(wrap);
+    document.addEventListener("keydown", onConfirmKey);
+    keep.focus();
+  }
+
+  function askNewGame() {
+    if (online) {
+      openConfirm({
+        title: "Leave the table and start a new game?",
+        body: "Your opponent will lose this table.",
+        onConfirm: closeOnlineRoom,
+      });
+      return;
+    }
+    openConfirm({
+      title: "Start a new game?",
+      body: "Current hand will be lost.",
+      onConfirm: function () {
+        newGame();
+      },
+    });
   }
 
   /* -------------------------------- start-up -------------------------------- */
@@ -3239,12 +3666,11 @@
     newGame({ start: true });
   }
 
-  el.onlineLeave.addEventListener("click", closeOnlineRoom);
-
-  el.newGame.addEventListener("click", function () {
-    if (online) closeOnlineRoom();
-    else newGame();
+  el.onlineLeave.addEventListener("click", function () {
+    if (online) askNewGame();
   });
+
+  el.newGame.addEventListener("click", askNewGame);
 
   if (!restoreOnline()) newGame({ start: true });
 })();

@@ -473,6 +473,184 @@ test("closing a waiting room frees the code", async function () {
   assert.equal(joined.body.error, "not-found");
 });
 
+test("online state long-polls until the room version moves", async function () {
+  var h = harness();
+  var created = await h.service.handle({ op: "create" });
+  var code = created.body.code;
+  var host = created.body.token;
+  assert.equal(created.body.version, 1);
+
+  // the host parks a long-poll on version 1; a join 120ms later wakes it
+  var started = Date.now();
+  var waiting = h.service.handle({
+    op: "state",
+    code: code,
+    token: host,
+    since: 1,
+    wait: 4000,
+  });
+  await new Promise(function (resolve) {
+    setTimeout(resolve, 140);
+  });
+  var joined = await h.service.handle({ op: "join", code: code });
+  var woke = await waiting;
+  assert.equal(woke.status, 200);
+  assert.equal(woke.body.status, "playing");
+  assert.equal(woke.body.version, 2);
+  assert.ok(woke.body.view, "the joiner's arrival delivered the first view");
+  assert.ok(Date.now() - started < 2500, "long-poll woke promptly instead of timing out");
+
+  // with no change, the same call returns the unchanged version when its budget ends
+  var t0 = Date.now();
+  var idle = await h.service.handle({
+    op: "state",
+    code: code,
+    token: joined.body.token,
+    since: 2,
+    wait: 260,
+  });
+  assert.equal(idle.status, 200);
+  assert.equal(idle.body.version, 2);
+  assert.ok(Date.now() - t0 >= 200, "unchanged state waits out the budget");
+});
+
+test("trying to swap out the Rat online is rejected, marks it known and changes nothing else", async function () {
+  function ratGame() {
+    var state = riggedGame();
+    state.players[0].scene[0] = entry({ joker: 2, r: 15, s: "j", kind: "rat", pts: null });
+    state.draw = [w(10), w(2)]; // top card is the witness 2
+    return state;
+  }
+  var h = harness(ratGame);
+  var table = await openTable(h);
+
+  // host looks at slots 1 and 3, leaving the Rat in slot 0 unknown to it
+  for (var i = 0; i < 2; i++) {
+    await h.service.handle({
+      op: "action",
+      code: table.code,
+      token: table.host,
+      action: { type: "openingPeek", index: [1, 3][i] },
+    });
+    await h.service.handle({
+      op: "action",
+      code: table.code,
+      token: table.guest,
+      action: { type: "openingPeek", index: i },
+    });
+  }
+
+  var draw = await h.service.handle({
+    op: "action",
+    code: table.code,
+    token: table.host,
+    action: { type: "draw", from: "draw" },
+  });
+  assert.equal(draw.body.view.drawn.wv, 2);
+  assert.equal(draw.body.view.players[0].scene[0].card.hidden, true);
+  var versionBefore = draw.body.version;
+
+  var refused = await h.service.handle({
+    op: "action",
+    code: table.code,
+    token: table.host,
+    action: { type: "swap", index: 0 },
+  });
+  assert.equal(refused.status, 409);
+  assert.equal(refused.body.error, "rat-locked");
+
+  // the rejection still saved the memorised Rat and the log line
+  var host = await h.service.handle({ op: "state", code: table.code, token: table.host });
+  assert.equal(host.body.version, versionBefore + 1);
+  assert.equal(host.body.view.phase, "swap"); // drawn card still in hand, no penalty
+  assert.equal(host.body.view.drawn.wv, 2);
+  assert.equal(host.body.view.players[0].scene.length, 4);
+  assert.equal(host.body.view.players[0].scene[0].card.kind, "rat");
+  assert.equal(host.body.view.players[0].scene[0].known[0], true);
+  var lastLog = host.body.view.log[host.body.view.log.length - 1];
+  assert.equal(lastLog.who, 0);
+  assert.match(lastLog.text, /Rat/);
+
+  // the opponent only learns the position and the log, never the Rat's face
+  var guest = await h.service.handle({ op: "state", code: table.code, token: table.guest });
+  assert.equal(guest.body.view.players[1].scene[0].card.hidden, true);
+  assert.equal(guest.body.view.players[1].scene[0].known[0], false);
+  var guestLog = guest.body.view.log[guest.body.view.log.length - 1];
+  assert.equal(guestLog.who, 1);
+  assert.equal(/"rat"|"joker"/.test(JSON.stringify(guestLog)), false);
+
+  // another slot is still legal on the very next action
+  var ok = await h.service.handle({
+    op: "action",
+    code: table.code,
+    token: table.host,
+    action: { type: "swap", index: 1 },
+  });
+  assert.equal(ok.status, 200);
+  assert.equal(ok.body.view.players[0].scene[0].card.kind, "rat");
+  assert.equal(ok.body.view.phase, "draw");
+  assert.equal(ok.body.view.turn, 1);
+});
+
+test("emptying a scene online ends the hand at once and lets the table rematch", async function () {
+  var h = harness();
+  var table = await openTable(h);
+  await opening(h, table);
+
+  // rig the saved game into a one-card scene for the host, mid-turn
+  var key = "pigeon:room:" + table.code;
+  var roomDoc = JSON.parse(h.store.data.get(key));
+  roomDoc.game.players[0].scene = [entry(w(4))];
+  roomDoc.game.players[1].scene = [entry(w(4)), entry(w(8))];
+  roomDoc.game.draw = [w(2), w(4)];
+  roomDoc.game.play = [];
+  roomDoc.game.turn = 0;
+  roomDoc.game.phase = "draw";
+  roomDoc.game.round = 3;
+  h.store.data.set(key, JSON.stringify(roomDoc));
+
+  await h.service.handle({
+    op: "action",
+    code: table.code,
+    token: table.host,
+    action: { type: "draw", from: "draw" },
+  });
+  var swap = await h.service.handle({
+    op: "action",
+    code: table.code,
+    token: table.host,
+    action: { type: "swap", index: 0 },
+  });
+  assert.equal(swap.body.view.phase, "race");
+  assert.equal(swap.body.view.race.wv, 4);
+
+  var slam = await h.service.handle({
+    op: "action",
+    code: table.code,
+    token: table.host,
+    action: { type: "slam", owner: 0, index: 0 },
+  });
+  assert.equal(slam.status, 200);
+  assert.equal(slam.body.view.phase, "over");
+  assert.equal(slam.body.view.players[0].scene.length, 0);
+  assert.equal(slam.body.view.result.winner, 0);
+  assert.equal(slam.body.view.result.reason, "empty");
+  assert.equal(slam.body.view.result.scores[0], 0);
+
+  var guest = await h.service.handle({ op: "state", code: table.code, token: table.guest });
+  assert.equal(guest.body.view.phase, "over");
+  assert.equal(guest.body.view.result.winner, 1);
+
+  var rematch = await h.service.handle({
+    op: "action",
+    code: table.code,
+    token: table.guest,
+    action: { type: "rematch" },
+  });
+  assert.equal(rematch.status, 200);
+  assert.equal(rematch.body.view.phase, "draw");
+});
+
 test("leaving mid-game closes the room instead of stranding the other seat", async function () {
   var h = harness();
   var table = await openTable(h);
