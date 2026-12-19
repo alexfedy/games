@@ -90,8 +90,11 @@
     return list;
   }
 
-  function entry(card) {
-    return { card: card, known: [false, false] };
+  function entry(card, count) {
+    var known = [];
+    var n = count || 2;
+    for (var i = 0; i < n; i++) known.push(false);
+    return { card: card, known: known };
   }
 
   function clone(state) {
@@ -123,6 +126,12 @@
     return KINDS[card.kind].label;
   }
 
+  function playerCount(value) {
+    var n = Number(value);
+    if (!isFinite(n) || n < 2) return 2;
+    return Math.min(6, Math.floor(n));
+  }
+
   /* ---------------------------- setup ---------------------------- */
 
   function create(opts) {
@@ -139,21 +148,34 @@
       }
     }
 
-    var players = [
-      { name: "You", isBot: false, scene: [] },
-      { name: "Pigeon", isBot: true, scene: [] },
-    ];
+    // Online tables can seat 2-6 people; the solo bot is always heads-up.
+    var count = opts.online ? playerCount(opts.playerCount) : 2;
+    var players = [];
+    for (var p = 0; p < count; p++) {
+      var defaultName = p === 0 ? (opts.online ? "Player 1" : "You") : opts.online ? "Player " + (p + 1) : "Pigeon";
+      players.push({
+        name:
+          opts.names && typeof opts.names[p] === "string" && opts.names[p]
+            ? opts.names[p]
+            : defaultName,
+        isBot: !opts.online && p === 1,
+        scene: [],
+      });
+    }
 
-    for (var p = 0; p < players.length; p++) {
-      for (var c = 0; c < 4; c++) players[p].scene.push(entry(deck.pop()));
+    for (var q = 0; q < players.length; q++) {
+      for (var c = 0; c < 4; c++) players[q].scene.push(entry(deck.pop(), count));
     }
 
     // The bot remembers its bottom two. You choose any two in the opening peek.
-    // Online both seats are people, so nobody gets a free look.
+    // Online all seats are people, so nobody gets a free look.
     if (!opts.online) {
       players[1].scene[2].known[1] = true;
       players[1].scene[3].known[1] = true;
     }
+
+    var openingBy = [];
+    for (var o = 0; o < count; o++) openingBy.push(opts.online ? 2 : o === 0 ? 2 : 0);
 
     var state = {
       v: 1,
@@ -175,7 +197,7 @@
       penaltyFlash: null,
       givePending: null,
       openingLeft: 2,
-      openingLeftBy: opts.online ? [2, 2] : [2, 0],
+      openingLeftBy: openingBy,
       activity: null,
       activitySeq: 0,
       online: !!opts.online,
@@ -322,7 +344,7 @@
       return { ok: false, reason: "rat-locked", index: index };
     }
 
-    var incoming = entry(state.drawn);
+    var incoming = entry(state.drawn, state.players.length);
     incoming.known[state.turn] = true; // you know what you just placed
     player.scene[index] = incoming;
     state.drawn = null;
@@ -342,7 +364,7 @@
     state.drawn = null;
 
     if (card.kind === "rat") {
-      var e = entry(card);
+      var e = entry(card, state.players.length);
       e.known[who] = true;
       state.players[who].scene.push(e);
       state.phase = "end";
@@ -381,7 +403,7 @@
     if (card.kind === "rat") {
       // the rat scurries home and you keep the card you drew
       var me = state.players[state.turn];
-      var e = entry(card);
+      var e = entry(card, state.players.length);
       e.known[state.turn] = true;
       me.scene.push(e);
       log(state, state.turn, "Keeps the drawn card as the Rat runs home.");
@@ -468,7 +490,7 @@
     if (!match) {
       // wrong card: put it back and take a penalty from the draw pile
       var penalty = pullDraw(state);
-      if (penalty) state.players[who].scene.push(entry(penalty));
+      if (penalty) state.players[who].scene.push(entry(penalty, state.players.length));
       state.penaltyFlash = { player: who, card: penalty };
       log(
         state,
@@ -509,10 +531,10 @@
     var giver = state.players[from];
     var card = giver.scene[index];
     if (!card) return { ok: false, reason: "no-card" };
-    var to = from === 0 ? 1 : 0;
+    var to = (from + 1) % state.players.length;
     if (state.givePending) to = state.givePending.to;
     giver.scene.splice(index, 1);
-    var e = entry(card.card);
+    var e = entry(card.card, state.players.length);
     e.known[from] = true; // the giver knows the card and where it went
     state.players[to].scene.push(e);
     state.givePending = null;
@@ -605,12 +627,14 @@
       // add the top draw card to another player's scene
       var card = pullDraw(state);
       if (!card) return { ok: false, reason: "empty-draw" };
-      state.players[to].scene.push(entry(card));
-      log(
-        state,
-        state.turn,
-        "Plants a card in " + (to === 0 ? "your" : "the Pigeon's") + " scene."
-      );
+      state.players[to].scene.push(entry(card, state.players.length));
+      var targetName =
+        to === state.turn
+          ? "their own"
+          : state.players[to].name === "You"
+          ? "your"
+          : state.players[to].name + "'s";
+      log(state, state.turn, "Plants a card in " + targetName + " scene.");
       return { ok: true, card: card };
     }
     return { ok: false };
@@ -676,11 +700,41 @@
     return total;
   }
 
+  // Sort seats by the reveal order: fewest points, then fewest cards, then
+  // lowest single card as the last tiebreak. Seat order keeps it stable.
+  function rankRows(state) {
+    var rows = [];
+    for (var i = 0; i < state.players.length; i++) {
+      rows.push({
+        seat: i,
+        score: score(state, i),
+        count: state.players[i].scene.length,
+        lowest: lowest(state, i),
+      });
+    }
+    rows.sort(function (a, b) {
+      if (a.score !== b.score) return a.score - b.score;
+      if (a.count !== b.count) return a.count - b.count;
+      if (a.lowest !== b.lowest) return a.lowest - b.lowest;
+      return a.seat - b.seat;
+    });
+    return rows;
+  }
+
   // Lock in the final scores and close the hand. `reason` is null for a
-  // knock/reveal finish or "empty" when a scene was cleared.
+  // knock/reveal finish or "empty" when a scene was cleared. `winner` is a
+  // state seat index, or null for a dead tie on every tiebreak.
   function closeHand(state, winner, tiebreak, reason) {
-    var a = score(state, 0);
-    var b = score(state, 1);
+    var n = state.players.length;
+    var scores = [];
+    var counts = [];
+    for (var i = 0; i < n; i++) {
+      scores.push(score(state, i));
+      counts.push(state.players[i].scene.length);
+    }
+    var ranking = rankRows(state).map(function (row) {
+      return row.seat;
+    });
     state.knockedBy = null;
     state.turnsLeft = 0;
     state.drawn = null;
@@ -691,43 +745,35 @@
     state.givePending = null;
     state.phase = "over";
     state.result = {
-      scores: [a, b],
-      counts: [state.players[0].scene.length, state.players[1].scene.length],
+      scores: scores,
+      counts: counts,
       winner: winner,
       tiebreak: !!tiebreak,
       reason: reason || null,
+      ranking: ranking,
     };
     return state;
   }
 
   function reveal(state) {
-    var a = score(state, 0);
-    var b = score(state, 1);
-    var winner = null;
-    var tiebreak = false;
-    if (a < b) winner = 0;
-    else if (b < a) winner = 1;
-    else {
-      tiebreak = true;
-      var ca = state.players[0].scene.length;
-      var cb = state.players[1].scene.length;
-      if (ca < cb) winner = 0;
-      else if (cb < ca) winner = 1;
-      else {
-        var la = lowest(state, 0);
-        var lb = lowest(state, 1);
-        if (la < lb) winner = 0;
-        else if (lb < la) winner = 1;
-      }
-    }
-    return closeHand(state, winner, tiebreak, null);
+    var rows = rankRows(state);
+    var best = rows[0];
+    var exact = rows.filter(function (row) {
+      return row.score === best.score && row.count === best.count && row.lowest === best.lowest;
+    });
+    var scoreTie =
+      rows.filter(function (row) {
+        return row.score === best.score;
+      }).length > 1;
+    var winner = exact.length === 1 ? best.seat : null;
+    return closeHand(state, winner, scoreTie, null);
   }
 
   // A player's scene is empty: the hand ends right there and that player wins,
   // whatever the points say. Nothing else is scored after this.
   function emptyWin(state, who) {
     if (!state || state.phase === "over") return false;
-    if (who !== 0 && who !== 1) return false;
+    if (who < 0 || who >= state.players.length) return false;
     if (!state.players[who] || state.players[who].scene.length !== 0) return false;
     closeHand(state, who, false, "empty");
     log(state, who, "Emptied the scene — the hand is over.");
@@ -748,16 +794,24 @@
   // A card the receiver is not allowed to know. Never carries its value.
   var HIDDEN = { hidden: true, kind: "hidden", pts: 0 };
 
+  // View-owner index for an actual state seat. View owner 0 is always you,
+  // then the other seats follow in clockwise order.
+  function viewIndex(actualSeat, viewerSeat, count) {
+    return (actualSeat - viewerSeat + count) % count;
+  }
+
   // Build the honest view of the table for one seat. Everything the seat has
-  // not seen is replaced by HIDDEN, and the seat always sits at the bottom
-  // (players[0]) so the table UI can render it unchanged.
+  // not seen is replaced by HIDDEN. View owner 0 is the viewer, and the other
+  // seats appear in clockwise order (1 = next to act, etc.).
   function viewFor(state, seat) {
     if (!state) return null;
-    seat = seat === 1 ? 1 : 0;
-    var other = 1 - seat;
+    var n = state.players.length;
+    seat = Math.max(0, Math.min(n - 1, Math.floor(Number(seat) || 0)));
     var over = state.phase === "over";
-    var mine = state.players[seat];
-    var theirs = state.players[other];
+
+    function ownerOf(actual) {
+      return viewIndex(actual, seat, n);
+    }
 
     function projectScene(player) {
       return player.scene.map(function (entry) {
@@ -769,21 +823,46 @@
       });
     }
 
+    var players = [];
+    for (var owner = 0; owner < n; owner++) {
+      var actual = (seat + owner) % n;
+      var p = state.players[actual];
+      players.push({
+        seat: actual,
+        name: owner === 0 ? "You" : p.name,
+        isBot: !!p.isBot,
+        isYou: owner === 0,
+        scene: projectScene(p),
+      });
+    }
+
+    var openingLefts = [];
+    for (var oi = 0; oi < n; oi++) {
+      var openingSeat = (seat + oi) % n;
+      var leftVal = state.openingLeftBy
+        ? state.openingLeftBy[openingSeat]
+        : openingSeat === 0
+        ? state.openingLeft
+        : 0;
+      openingLefts.push(leftVal || 0);
+    }
+    var othersLeft = openingLefts.slice(1).reduce(function (sum, value) {
+      return sum + value;
+    }, 0);
+
     var view = {
       v: state.v,
       online: true,
       seat: seat,
+      seatCount: n,
       activitySeq: state.activitySeq,
       phase: state.phase,
       round: state.round,
-      turn: state.turn === seat ? 0 : 1,
+      turn: state.turn === seat ? 0 : ownerOf(state.turn),
       knockedBy:
-        state.knockedBy == null ? null : state.knockedBy === seat ? 0 : 1,
+        state.knockedBy == null ? null : ownerOf(state.knockedBy),
       turnsLeft: state.turnsLeft,
-      players: [
-        { name: "You", isBot: false, scene: projectScene(mine) },
-        { name: "Pigeon", isBot: true, scene: projectScene(theirs) },
-      ],
+      players: players,
       play: state.play.slice(),
       draw: [],
       drawn: null,
@@ -793,34 +872,24 @@
       peeked: null,
       penaltyFlash: null,
       givePending: null,
-      openingLeft: state.openingLeftBy
-        ? state.openingLeftBy[seat]
-        : seat === 0
-        ? state.openingLeft
-        : 0,
-      openingOpponentLeft: state.openingLeftBy
-        ? state.openingLeftBy[other]
-        : other === 0
-        ? state.openingLeft
-        : 0,
+      openingLeft: openingLefts[0] || 0,
+      openingOpponentLeft: othersLeft,
+      openingLefts: openingLefts,
       result: null,
       log: state.log.map(function (row) {
         var out = {
-          who: row.who === -1 ? -1 : row.who === seat ? 0 : 1,
+          who: row.who === -1 ? -1 : ownerOf(row.who),
           text: row.text,
           turn: row.turn,
         };
         // Position-only descriptions travel with the log line; card faces
         // never do.
         if (row.peek) {
-          out.peek = {
-            owner: row.peek.owner === seat ? 0 : 1,
-            index: row.peek.index,
-          };
+          out.peek = { owner: ownerOf(row.peek.owner), index: row.peek.index };
         }
         if (row.swap) {
           out.swap = row.swap.map(function (pos) {
-            return { owner: pos.owner === seat ? 0 : 1, index: pos.index };
+            return { owner: ownerOf(pos.owner), index: pos.index };
           });
         }
         return out;
@@ -830,13 +899,13 @@
     // The latest peek/swap as positions only (seat-relative, never a face).
     if (state.activity) {
       var act = state.activity;
-      var shown = { seq: act.seq, kind: act.kind, by: act.by === seat ? 0 : 1 };
+      var shown = { seq: act.seq, kind: act.kind, by: ownerOf(act.by) };
       if (act.kind === "peek") {
-        shown.owner = act.owner === seat ? 0 : 1;
+        shown.owner = ownerOf(act.owner);
         shown.index = act.index;
       } else if (act.kind === "swap") {
-        shown.a = { owner: act.a.owner === seat ? 0 : 1, index: act.a.index };
-        shown.b = { owner: act.b.owner === seat ? 0 : 1, index: act.b.index };
+        shown.a = { owner: ownerOf(act.a.owner), index: act.a.index };
+        shown.b = { owner: ownerOf(act.b.owner), index: act.b.index };
       }
       view.activity = shown;
     }
@@ -865,7 +934,7 @@
 
     if (state.peeked && state.peeked.player === seat) {
       view.peeked = {
-        owner: state.peeked.owner === seat ? 0 : 1,
+        owner: ownerOf(state.peeked.owner),
         index: state.peeked.index,
         card: state.peeked.card,
       };
@@ -873,29 +942,35 @@
 
     if (state.givePending) {
       view.givePending = {
-        from: state.givePending.from === seat ? 0 : 1,
-        to: state.givePending.to === seat ? 0 : 1,
+        from: ownerOf(state.givePending.from),
+        to: ownerOf(state.givePending.to),
       };
     }
 
     // At reveal the whole table is public, draw pile included (the Rat's value
-    // depends on the top card, so both seats need to see it).
+    // depends on the top card, so every seat needs to see it).
     if (over) {
       view.draw = state.draw.slice();
     }
 
     if (over && state.result) {
+      var rscores = [];
+      var rcounts = [];
+      for (var r = 0; r < n; r++) {
+        var resultSeat = (seat + r) % n;
+        rscores.push(state.result.scores[resultSeat]);
+        rcounts.push(state.result.counts[resultSeat]);
+      }
       view.result = {
-        scores: [state.result.scores[seat], state.result.scores[other]],
-        counts: [state.result.counts[seat], state.result.counts[other]],
+        scores: rscores,
+        counts: rcounts,
         winner:
-          state.result.winner == null
-            ? null
-            : state.result.winner === seat
-            ? 0
-            : 1,
+          state.result.winner == null ? null : ownerOf(state.result.winner),
         tiebreak: state.result.tiebreak,
         reason: state.result.reason || null,
+        ranking: (state.result.ranking || []).map(function (resultSeatIdx) {
+          return ownerOf(resultSeatIdx);
+        }),
       };
     }
 

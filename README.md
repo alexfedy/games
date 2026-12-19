@@ -3,7 +3,7 @@
 Three practice tables against a bot: heads-up no-limit hold'em, six-deck
 blackjack, and Stool Pigeon dealt from a standard deck plus two jokers. No build step and no
 dependencies — opening `index.html` directly works, and solo play never touches the network.
-Online Stool Pigeon for two adds one serverless function and a Redis store on Vercel.
+Online Stool Pigeon for 2-4 players adds one serverless function and a Redis store on Vercel.
 
 ```
 index.html          hub: wallet, lifetime stats, all three tables
@@ -53,21 +53,30 @@ own win/streak record.
 
 ### Online Stool Pigeon
 
-Press **Play online** on the Stool Pigeon page, create a room, and share the
-four-digit number it shows. The other player enters that number to take the
-second seat; the table deals the moment they join. Both players choose their
-two opening looks at the same time, and the first player is picked at random.
+Press **Play a friend** on the Stool Pigeon page, enter a name, choose a 2- or
+4-player table, create a room, and share the four-digit number it shows. Other
+players enter that number and a name to take the open seats. The table deals
+when every seat is filled; everyone takes two opening looks at the same time,
+then the host presses **Start the table** and the first player is picked at
+random.
+
+The table is player-facing: your own scene is the large foreground hand, the
+draw and play piles sit in the middle, and opponents appear as smaller seats
+across the top. On phones opponents collapse into compact strips and expand on
+tap at any time.
 
 The server owns the game. Each browser only ever receives its own seat's view —
-the opponent's face-down cards, the draw pile and the other player's private
-peeks are never sent. During a race both seats see the same deadline, so the
-slap window is shared. Moves travel over a single `POST /api/pigeon` call and
-the client polls for the opponent's moves (faster while a race is live).
+the other players' face-down cards, the draw pile and private peeks are never
+sent. During a race every seat sees the same deadline, so the slap window is
+shared. Moves travel over a single `POST /api/pigeon` call and the client
+long-polls the room state, so other seats' moves arrive without a fixed polling
+delay.
 
-Reloading the page keeps your seat for that tab; **Leave room** (or closing the
-room while waiting) ends the room for both players. Online hands do not count
-toward the solo win/loss record. On the `file://` copy the button only explains
-that online play lives on the live site.
+Reloading the page keeps your seat for that tab; **New game** or the room's
+leave button ends the room for everyone. A rematch needs every remaining seat
+to accept before the next hand is dealt. Online hands do not count toward the
+solo win/loss record. On the `file://` copy the button only explains that
+online play lives on the live site.
 
 Rooms live in Upstash Redis under `pigeon:room:<code>` for six hours. The
 Vercel project needs one of the Marketplace variable pairs
@@ -213,6 +222,7 @@ The suites cover:
   stacking race and wrong-card penalties, the give-back rule, the rat bounce,
   every pigeon effect, scoring including the rat's draw-pile value, knock and
   tiebreaks, and termination over random self-play
-- online rooms: four-digit codes and two seats, hidden-card isolation between
-  seats, action validation, shared opening looks, the race deadline and expired
-  race settlement, rematch, and closing a room
+- online rooms: four-digit codes, 2-4 seats with names, hidden-card isolation
+  between seats, host start after opening looks, action validation, shared
+  opening looks, the race deadline and expired race settlement, unanimous
+  rematch, and closing a room

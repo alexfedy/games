@@ -6,7 +6,7 @@
     <title>Stool Pigeon — Games</title>
     <meta
       name="description"
-      content="Stool Pigeon — the pigeon mafia memory card game. Play the 54-card deck against a bot."
+      content="Stool Pigeon — the pigeon mafia memory card game. Play the 54-card deck against a bot or with friends."
     />
     <link
       rel="icon"
@@ -45,20 +45,11 @@
     <main class="pg">
       <div class="pg-main">
         <section class="pg-table" id="table">
-          <div class="pg-seat pg-seat--bot" id="bot-seat">
-            <div class="seat-head">
-              <span class="seat-avatar">P</span>
-              <div>
-                <div class="seat-name">Pigeon</div>
-                <div class="seat-sub" id="bot-sub">4 cards · thinking</div>
-              </div>
-              <div class="seat-total">
-                <b id="bot-total">—</b>
-                <span>points</span>
-              </div>
-            </div>
-            <div class="pg-scene" id="bot-scene"></div>
-          </div>
+          <div
+            class="pg-opponents"
+            id="opponents"
+            aria-label="The other seats at the table"
+          ></div>
 
           <div class="pg-banner" id="banner" role="status" aria-live="polite"></div>
 
@@ -100,7 +91,7 @@
                 <span>points</span>
               </div>
             </div>
-            <div class="pg-scene" id="you-scene"></div>
+            <div class="pg-scene pg-scene--you" id="you-scene"></div>
           </div>
         </section>
 
@@ -128,7 +119,7 @@
             <div><em>Turn</em><span>Draw from the deck — or take the play pile when a witness or Meatball is on top — then keep the drawn card in your scene or play it.</span></div>
             <div><em>Keep it</em><span>Swap the drawn card into your scene. The card it replaces hits the pile: a witness can start a race; a power is a dead value card.</span></div>
             <div><em>Powers</em><span>Only a power <b>drawn from the deck</b> can be used as its action. Kingpin <b>1</b> · eliminate one of yours for good, or plant. Stool Pigeon <b>7</b> · peek any card. Vendetta <b>4</b> · peek then swap. Bamboozle <b>5</b> · swap any two.</span></div>
-            <div><em>Witness</em><span>When a witness hits the pile and its number sits in either scene, slap that card before time runs out. A wrong slap takes a penalty card from the deck.</span></div>
+            <div><em>Witness</em><span>When a witness hits the pile and its number sits in any scene, slap that card before time runs out. A wrong slap takes a penalty card from the deck.</span></div>
             <div><em>Specials</em><span>Meatball is worth <b>0</b> and can never be matched. The Rat is worth the top of the deck; swap it out and it runs home while you keep the new card.</span></div>
             <div><em>Peeks</em><span>Your two opening looks, and the Stool Pigeon / Vendetta powers, flip any face-down card on the table.</span></div>
             <div><em>Knock</em><span>Stop drawing. Everyone gets one last turn, then reveal: lowest total wins, fewest cards breaks ties.</span></div>

@@ -250,6 +250,114 @@
   background: rgba(232, 101, 79, 0.045);
 }
 
+/* --------------------------- opponents (far side) --------------------------- */
+
+.pg-opponents {
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.pg-opponents[data-count="1"] .pg-opponent {
+  max-width: 230px;
+}
+
+.pg-opponent {
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: 250px;
+  gap: 4px;
+  padding: 6px 8px 8px;
+}
+
+.pg-opponent__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 28px;
+  padding: 0 2px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: default;
+}
+
+.pg-opponent__who {
+  flex: 1;
+  min-width: 0;
+}
+
+.pg-opponent .seat-avatar {
+  width: 24px;
+  height: 24px;
+  font-size: 9.5px;
+}
+
+.pg-opponent .seat-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 12px;
+}
+
+.pg-opponent .seat-sub {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 10.5px;
+}
+
+.pg-opponent .seat-total {
+  margin-left: 0;
+  flex: none;
+}
+
+.pg-opponent .seat-total b {
+  font-size: 13px;
+}
+
+.pg-opponent .seat-total span {
+  font-size: 8.5px;
+}
+
+.pg-opponent__mini {
+  display: none;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+}
+
+.pg-mini-back {
+  display: block;
+  width: 8px;
+  height: 12px;
+  border-radius: 2px;
+  border: 1px solid rgba(35, 41, 65, 0.22);
+  background: #e7654f url("../img/pigeon-back.png") center / cover no-repeat;
+}
+
+/* The player's own seat is the foreground: bigger cards, lower on the table. */
+.pg-seat--you {
+  padding: 10px 12px 14px;
+}
+
+.pg-seat--you .seat-avatar {
+  width: 28px;
+  height: 28px;
+}
+
+.pg-seat--you .seat-name {
+  font-size: 13.5px;
+}
+
+.pg-seat--you .seat-sub {
+  font-size: 11.5px;
+}
+
 .seat-head {
   display: flex;
   align-items: center;
@@ -351,6 +459,17 @@
 
 .pg-page .pg-scene .pc {
   --w: var(--scene-card);
+}
+
+.pg-seat--you .pg-scene {
+  --scene-card: 92px;
+  --scene-gap: 10px;
+}
+
+.pg-opponent .pg-scene {
+  --scene-card: 46px;
+  --scene-gap: 5px;
+  margin-top: 2px;
 }
 
 /* ------------------------------- piles ------------------------------- */
@@ -1402,6 +1521,73 @@ body.is-dragging-card {
   outline-offset: 1px;
 }
 
+.pg-online__input.pg-online__name {
+  flex: none;
+  width: 100%;
+  height: 40px;
+  padding: 0 13px;
+  font-size: 14px;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-align: left;
+}
+
+.pg-online__input.pg-online__name::placeholder {
+  letter-spacing: 0;
+  font-weight: 400;
+}
+
+.pg-online__field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.pg-online__label {
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--pg-ink-3);
+}
+
+.pg-online__sizes {
+  display: flex;
+  gap: 4px;
+  padding: 3px;
+  border: 1px solid var(--pg-line);
+  border-radius: 12px;
+  background: rgba(35, 41, 65, 0.035);
+}
+
+.pg-online__size {
+  flex: 1;
+  height: 34px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--pg-ink-2);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+
+.pg-online__size.is-active {
+  background: var(--pg-ink);
+  color: #fdfaf2;
+}
+
+.pg-online__card .pg-online__create {
+  margin-top: 4px;
+}
+
+.pg-online__join .pg-online__code {
+  flex: 1;
+}
+
 .pg-online__join .btn {
   height: 42px;
   white-space: nowrap;
@@ -1527,6 +1713,106 @@ body.is-dragging-card {
 .pg-online__actions .btn {
   flex: 1;
   height: 40px;
+}
+
+/* --------------------------- lobby seat lists --------------------------- */
+
+.pg-seat-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 16px 0 4px;
+}
+
+.pg-seat-list__row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 10px;
+  border: 1px solid var(--pg-line);
+  border-radius: 12px;
+  font-size: 12px;
+  color: var(--pg-ink-3);
+}
+
+.pg-seat-list__row.is-filled {
+  background: rgba(35, 41, 65, 0.035);
+  color: var(--pg-ink);
+}
+
+.pg-seat-list__row b {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.pg-seat-list__row .seat-avatar {
+  width: 22px;
+  height: 22px;
+  font-size: 9px;
+}
+
+.pg-seat-list__tag {
+  margin-left: auto;
+  flex: none;
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--pg-ink-3);
+}
+
+.pg-seat-list__row.is-filled .pg-seat-list__tag {
+  color: var(--pg-coral-deep);
+}
+
+.pg-peek__seats {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  max-width: 300px;
+  margin: 0 auto 14px;
+  text-align: left;
+}
+
+.pg-peek__seat {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: rgba(35, 41, 65, 0.035);
+  font-size: 11.5px;
+  color: var(--pg-ink-2);
+}
+
+.pg-peek__seat b {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+  color: var(--pg-ink);
+}
+
+.pg-peek__seat.is-you {
+  background: var(--pg-coral-soft);
+}
+
+.pg-peek__seat.is-ready span {
+  color: var(--pg-coral-deep);
+  font-weight: 600;
+}
+
+.pg-peek__actions:empty {
+  display: none;
+}
+
+.pg-page .pg-result .modal__row.is-winner b {
+  color: var(--pg-coral-deep);
 }
 
 .pg-copy-fallback {
@@ -1743,6 +2029,59 @@ body.is-dragging-card {
     --scene-gap: 6px;
   }
 
+  .pg-seat--you .pg-scene {
+    --scene-card: 76px;
+    --scene-gap: 8px;
+  }
+
+  .pg-opponent .pg-scene {
+    --scene-card: 46px;
+    --scene-gap: 5px;
+  }
+
+  .pg-opponents {
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .pg-opponents[data-count="1"] .pg-opponent {
+    max-width: none;
+  }
+
+  .pg-opponent {
+    flex: none;
+    width: 100%;
+    max-width: none;
+    padding: 2px 6px;
+    border-radius: 12px;
+  }
+
+  .pg-opponent.is-expanded {
+    padding-bottom: 8px;
+  }
+
+  .pg-opponent__head {
+    height: 38px;
+    padding: 0 2px;
+    cursor: pointer;
+  }
+
+  .pg-opponent__head:active {
+    background: rgba(35, 41, 65, 0.045);
+  }
+
+  .pg-opponent__mini {
+    display: flex;
+  }
+
+  .pg-opponent.is-expanded .pg-opponent__mini {
+    display: none;
+  }
+
+  .pg-opponent:not(.is-expanded) .pg-opponent__scene {
+    display: none;
+  }
+
   .pg-piles {
     gap: 18px;
     height: 132px;
@@ -1821,6 +2160,16 @@ body.is-dragging-card {
 
   .pg-scene {
     --scene-card: 50px;
+    --scene-gap: 5px;
+  }
+
+  .pg-seat--you .pg-scene {
+    --scene-card: 72px;
+    --scene-gap: 7px;
+  }
+
+  .pg-opponent .pg-scene {
+    --scene-card: 44px;
     --scene-gap: 5px;
   }
 

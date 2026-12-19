@@ -132,6 +132,14 @@ async function opening(h, table) {
     });
     assert.equal(guestPeek.status, 200);
   }
+  var started = await h.service.handle({
+    op: "action",
+    code: table.code,
+    token: table.host,
+    action: { type: "start" },
+  });
+  assert.equal(started.status, 200);
+  assert.equal(started.body.status, "playing");
   return h.service.handle({ op: "state", code: table.code, token: table.host });
 }
 
@@ -145,7 +153,9 @@ test("rooms use four-digit codes and only two seats", async function () {
   var joined = await h.service.handle({ op: "join", code: created.body.code });
   assert.equal(joined.status, 200);
   assert.equal(joined.body.seat, 1);
-  assert.equal(joined.body.status, "playing");
+  assert.equal(joined.body.status, "lobby");
+  assert.equal(joined.body.maxPlayers, 2);
+  assert.ok(joined.body.view, "the last seat fills the room and deals the hand");
 
   var third = await h.service.handle({ op: "join", code: created.body.code });
   assert.equal(third.status, 409);
@@ -184,10 +194,11 @@ test("views hide the opponent's cards, the draw pile and private peeks", async f
   assert.equal(serialized.indexOf("Bamboozle"), -1);
 });
 
-test("moves are gated until both seats spend their two opening looks", async function () {
+test("moves are gated until everyone looks and the host starts the table", async function () {
   var h = harness();
   var table = await openTable(h);
 
+  // during opening looks nobody can draw, even the host
   var early = await h.service.handle({
     op: "action",
     code: table.code,
@@ -195,9 +206,49 @@ test("moves are gated until both seats spend their two opening looks", async fun
     action: { type: "draw" },
   });
   assert.equal(early.status, 409);
-  assert.equal(early.body.error, "opening");
+  assert.equal(early.body.error, "not-started");
 
-  var state = await opening(h, table);
+  // spend both seats' looks; the host still has to press start
+  for (var i = 0; i < 2; i++) {
+    for (var who of ["host", "guest"]) {
+      var peek = await h.service.handle({
+        op: "action",
+        code: table.code,
+        token: table[who],
+        action: { type: "openingPeek", index: i },
+      });
+      assert.equal(peek.status, 200);
+    }
+  }
+  var beforeStart = await h.service.handle({
+    op: "action",
+    code: table.code,
+    token: table.guest,
+    action: { type: "draw" },
+  });
+  assert.equal(beforeStart.status, 409);
+  assert.equal(beforeStart.body.error, "not-started");
+
+  // a guest cannot start the table
+  var notHost = await h.service.handle({
+    op: "action",
+    code: table.code,
+    token: table.guest,
+    action: { type: "start" },
+  });
+  assert.equal(notHost.status, 403);
+  assert.equal(notHost.body.error, "not-host");
+
+  var started = await h.service.handle({
+    op: "action",
+    code: table.code,
+    token: table.host,
+    action: { type: "start" },
+  });
+  assert.equal(started.status, 200);
+  assert.equal(started.body.meta.action, "start");
+  var state = await h.service.handle({ op: "state", code: table.code, token: table.host });
+  assert.equal(state.body.status, "playing");
   assert.equal(state.body.view.openingLeft, 0);
   assert.equal(state.body.view.openingOpponentLeft, 0);
   assert.equal(state.body.view.phase, "draw");
@@ -445,17 +496,30 @@ test("rematch deals a fresh hand with new opening looks", async function () {
   var end = await h.service.handle({ op: "state", code: table.code, token: table.host });
   assert.equal(end.body.view.phase, "over");
 
-  var early = await h.service.handle({
+  var firstVote = await h.service.handle({
     op: "action",
     code: table.code,
     token: table.host,
     action: { type: "rematch" },
   });
-  assert.equal(early.status, 200);
-  assert.equal(early.body.view.phase, "draw");
-  assert.equal(early.body.view.openingLeft, 2);
-  assert.equal(early.body.view.openingOpponentLeft, 2);
-  assert.equal(early.body.view.round, 1);
+  assert.equal(firstVote.status, 200);
+  assert.equal(firstVote.body.meta.dealt, false);
+  assert.equal(firstVote.body.view.phase, "over");
+  assert.deepEqual(firstVote.body.rematch, [true, false]);
+
+  var secondVote = await h.service.handle({
+    op: "action",
+    code: table.code,
+    token: table.guest,
+    action: { type: "rematch" },
+  });
+  assert.equal(secondVote.status, 200);
+  assert.equal(secondVote.body.meta.dealt, true);
+  assert.equal(secondVote.body.status, "lobby");
+  assert.equal(secondVote.body.view.phase, "draw");
+  assert.equal(secondVote.body.view.openingLeft, 2);
+  assert.equal(secondVote.body.view.openingOpponentLeft, 2);
+  assert.equal(secondVote.body.view.round, 1);
 });
 
 test("closing a waiting room frees the code", async function () {
@@ -495,7 +559,7 @@ test("online state long-polls until the room version moves", async function () {
   var joined = await h.service.handle({ op: "join", code: code });
   var woke = await waiting;
   assert.equal(woke.status, 200);
-  assert.equal(woke.body.status, "playing");
+  assert.equal(woke.body.status, "lobby");
   assert.equal(woke.body.version, 2);
   assert.ok(woke.body.view, "the joiner's arrival delivered the first view");
   assert.ok(Date.now() - started < 2500, "long-poll woke promptly instead of timing out");
@@ -539,6 +603,13 @@ test("trying to swap out the Rat online is rejected, marks it known and changes 
       action: { type: "openingPeek", index: i },
     });
   }
+  var start = await h.service.handle({
+    op: "action",
+    code: table.code,
+    token: table.host,
+    action: { type: "start" },
+  });
+  assert.equal(start.status, 200);
 
   var draw = await h.service.handle({
     op: "action",
@@ -641,14 +712,421 @@ test("emptying a scene online ends the hand at once and lets the table rematch",
   assert.equal(guest.body.view.phase, "over");
   assert.equal(guest.body.view.result.winner, 1);
 
-  var rematch = await h.service.handle({
+  var firstVote = await h.service.handle({
     op: "action",
     code: table.code,
     token: table.guest,
     action: { type: "rematch" },
   });
+  assert.equal(firstVote.status, 200);
+  assert.equal(firstVote.body.meta.dealt, false);
+  assert.equal(firstVote.body.view.phase, "over");
+
+  var rematch = await h.service.handle({
+    op: "action",
+    code: table.code,
+    token: table.host,
+    action: { type: "rematch" },
+  });
   assert.equal(rematch.status, 200);
+  assert.equal(rematch.body.meta.dealt, true);
   assert.equal(rematch.body.view.phase, "draw");
+  assert.equal(rematch.body.status, "lobby");
+});
+
+test("four-seat rooms wait for every seat, keep names and hide tokens", async function () {
+  var h = harness(function (room) {
+    return E.create({
+      online: true,
+      playerCount: room.maxPlayers,
+      names: room.seats.map(function (s) {
+        return s.name;
+      }),
+      first: 0,
+    });
+  });
+  var created = await h.service.handle({
+    op: "create",
+    size: 4,
+    name: "  Ann   Lee ",
+  });
+  assert.equal(created.status, 200);
+  assert.equal(created.body.seat, 0);
+  assert.equal(created.body.status, "waiting");
+  assert.equal(created.body.maxPlayers, 4);
+  assert.equal(created.body.seats.length, 4);
+  assert.equal(created.body.seats[0].name, "Ann Lee");
+  assert.equal(created.body.seats[0].isHost, true);
+  assert.equal(created.body.seats[0].isYou, true);
+  assert.equal(created.body.seats[1].filled, false);
+  assert.equal(created.body.seats[1].name, null);
+  assert.equal(created.body.view, null);
+
+  var code = created.body.code;
+  var second = await h.service.handle({ op: "join", code: code, name: "Ben" });
+  assert.equal(second.status, 200);
+  assert.equal(second.body.seat, 1);
+  assert.equal(second.body.status, "waiting");
+  var third = await h.service.handle({ op: "join", code: code });
+  assert.equal(third.status, 200);
+  assert.equal(third.body.seat, 2);
+  assert.equal(third.body.seats[2].name, "Player 3"); // blank name gets a safe default
+  var fourth = await h.service.handle({ op: "join", code: code, name: "Dev" });
+  assert.equal(fourth.status, 200);
+  assert.equal(fourth.body.seat, 3);
+  assert.equal(fourth.body.status, "lobby");
+  assert.ok(fourth.body.view);
+
+  var fifth = await h.service.handle({ op: "join", code: code, name: "Eve" });
+  assert.equal(fifth.status, 409);
+  assert.equal(fifth.body.error, "full");
+
+  var tokens = [created.body.token, second.body.token, third.body.token, fourth.body.token];
+  var state = await h.service.handle({ op: "state", code: code, token: tokens[1] });
+  var serialized = JSON.stringify(state.body);
+  tokens.forEach(function (token) {
+    assert.equal(serialized.indexOf(token), -1);
+  });
+  assert.equal(state.body.hostSeat, 0);
+  assert.deepEqual(
+    state.body.seats.map(function (s) {
+      return [s.name, s.filled, s.isHost, s.isYou];
+    }),
+    [
+      ["Ann Lee", true, true, false],
+      ["Ben", true, false, true],
+      ["Player 3", true, false, false],
+      ["Dev", true, false, false],
+    ]
+  );
+  var view = state.body.view;
+  assert.equal(view.players.length, 4);
+  assert.deepEqual(
+    view.players.map(function (p) {
+      return p.name;
+    }),
+    ["You", "Player 3", "Dev", "Ann Lee"]
+  );
+  assert.deepEqual(view.openingLefts, [2, 2, 2, 2]);
+  assert.equal(view.players[1].scene[0].card.hidden, true);
+  assert.equal(view.players[2].scene[0].card.hidden, true);
+  assert.equal(view.players[3].scene[0].card.hidden, true);
+});
+
+test("four-seat rooms only start when the host presses start after all looks", async function () {
+  var h = harness(function (room) {
+    return E.create({
+      online: true,
+      playerCount: room.maxPlayers,
+      names: room.seats.map(function (s) {
+        return s.name;
+      }),
+      first: 0,
+    });
+  });
+  var created = await h.service.handle({ op: "create", size: 4, name: "Ann" });
+  var code = created.body.code;
+  var tokens = [created.body.token];
+  for (var n = 1; n < 4; n++) {
+    var joined = await h.service.handle({ op: "join", code: code, name: "P" + (n + 1) });
+    assert.equal(joined.status, 200);
+    tokens.push(joined.body.token);
+  }
+
+  for (var seat = 0; seat < tokens.length; seat++) {
+    for (var look = 0; look < 2; look++) {
+      var peek = await h.service.handle({
+        op: "action",
+        code: code,
+        token: tokens[seat],
+        action: { type: "openingPeek", index: look },
+      });
+      assert.equal(peek.status, 200);
+    }
+  }
+  var before = await h.service.handle({
+    op: "action",
+    code: code,
+    token: tokens[2],
+    action: { type: "draw" },
+  });
+  assert.equal(before.status, 409);
+  assert.equal(before.body.error, "not-started");
+
+  var guestStart = await h.service.handle({
+    op: "action",
+    code: code,
+    token: tokens[1],
+    action: { type: "start" },
+  });
+  assert.equal(guestStart.status, 403);
+  assert.equal(guestStart.body.error, "not-host");
+
+  var started = await h.service.handle({
+    op: "action",
+    code: code,
+    token: tokens[0],
+    action: { type: "start" },
+  });
+  assert.equal(started.status, 200);
+  assert.equal(started.body.status, "playing");
+  assert.equal(started.body.meta.action, "start");
+  assert.equal(started.body.view.turn, 0);
+  assert.equal(started.body.view.phase, "draw");
+});
+
+test("four-seat actions translate view owners, target any opponent and cycle turns", async function () {
+  var h = harness(function (room) {
+    return E.create({
+      online: true,
+      playerCount: room.maxPlayers,
+      names: room.seats.map(function (s) {
+        return s.name;
+      }),
+      first: 0,
+    });
+  });
+  var created = await h.service.handle({ op: "create", size: 4, name: "Ann" });
+  var code = created.body.code;
+  var tokens = [created.body.token];
+  for (var n = 1; n < 4; n++) {
+    var joined = await h.service.handle({ op: "join", code: code, name: "P" + (n + 1) });
+    tokens.push(joined.body.token);
+  }
+  for (var seat = 0; seat < tokens.length; seat++) {
+    for (var look = 0; look < 2; look++) {
+      await h.service.handle({
+        op: "action",
+        code: code,
+        token: tokens[seat],
+        action: { type: "openingPeek", index: look },
+      });
+    }
+  }
+  await h.service.handle({
+    op: "action",
+    code: code,
+    token: tokens[0],
+    action: { type: "start" },
+  });
+
+  // Rig a peek effect on seat 2 so it can point at view owner 1 (actual seat 3)
+  // and a kingpin plant target test after that.
+  var key = "pigeon:room:" + code;
+  var roomDoc = JSON.parse(h.store.data.get(key));
+  roomDoc.game.turn = 2;
+  roomDoc.game.phase = "effect";
+  roomDoc.game.effect = { kind: "peek", step: "choose" };
+  h.store.data.set(key, JSON.stringify(roomDoc));
+
+  var peek = await h.service.handle({
+    op: "action",
+    code: code,
+    token: tokens[2],
+    action: { type: "peek", owner: 1, index: 0 },
+  });
+  assert.equal(peek.status, 200);
+  assert.equal(peek.body.meta.owner, 1);
+  assert.equal(peek.body.view.peeked.owner, 1);
+  var victim = await h.service.handle({ op: "state", code: code, token: tokens[3] });
+  assert.equal(victim.body.view.activity.kind, "peek");
+  assert.equal(victim.body.view.activity.by, 3);
+  assert.equal(victim.body.view.activity.owner, 0);
+  assert.equal(victim.body.view.peeked, null);
+
+  var invalidPeek = await h.service.handle({
+    op: "action",
+    code: code,
+    token: tokens[2],
+    action: { type: "peek", owner: 4, index: 0 },
+  });
+  assert.equal(invalidPeek.status, 409);
+  assert.equal(invalidPeek.body.error, "bad-card");
+
+  // Kingpin on seat 0 can plant on view owner 2 (actual seat 2).
+  var roomDoc2 = JSON.parse(h.store.data.get(key));
+  roomDoc2.game.turn = 0;
+  roomDoc2.game.phase = "effect";
+  roomDoc2.game.effect = { kind: "kingpin", step: "choose", mode: null };
+  roomDoc2.game.peeked = null;
+  h.store.data.set(key, JSON.stringify(roomDoc2));
+  var before = roomDoc2.game.players[2].scene.length;
+  var planted = await h.service.handle({
+    op: "action",
+    code: code,
+    token: tokens[0],
+    action: { type: "plant", target: 2 },
+  });
+  assert.equal(planted.status, 200);
+  assert.equal(planted.body.meta.target, 2);
+  assert.equal(planted.body.view.players[2].scene.length, before + 1);
+  assert.equal(planted.body.view.turn, 1);
+
+  // Next seat clockwise is seat 1, whose own view is turn 0 and sees host at 3.
+  var next = await h.service.handle({ op: "state", code: code, token: tokens[1] });
+  assert.equal(next.body.view.turn, 0);
+  var hostView = await h.service.handle({ op: "state", code: code, token: tokens[0] });
+  assert.equal(hostView.body.view.turn, 1);
+});
+
+test("four-seat slams translate view owners and hand the replacement to that seat", async function () {
+  var h = harness(function (room) {
+    return E.create({
+      online: true,
+      playerCount: room.maxPlayers,
+      names: room.seats.map(function (s) {
+        return s.name;
+      }),
+      first: 0,
+    });
+  });
+  var created = await h.service.handle({ op: "create", size: 4, name: "Ann" });
+  var code = created.body.code;
+  var tokens = [created.body.token];
+  for (var n = 1; n < 4; n++) {
+    var joined = await h.service.handle({ op: "join", code: code, name: "P" + (n + 1) });
+    tokens.push(joined.body.token);
+  }
+  for (var seat = 0; seat < tokens.length; seat++) {
+    for (var look = 0; look < 2; look++) {
+      await h.service.handle({
+        op: "action",
+        code: code,
+        token: tokens[seat],
+        action: { type: "openingPeek", index: look },
+      });
+    }
+  }
+  await h.service.handle({
+    op: "action",
+    code: code,
+    token: tokens[0],
+    action: { type: "start" },
+  });
+
+  var key = "pigeon:room:" + code;
+  var roomDoc = JSON.parse(h.store.data.get(key));
+  var game = roomDoc.game;
+  game.turn = 0;
+  game.phase = "race";
+  game.race = { wv: 6, card: w(6), resolved: false, startedAt: h.clock() };
+  game.players[3].scene[0] = entry(w(6));
+  h.store.data.set(key, JSON.stringify(roomDoc));
+
+  // Host view owner 3 is actual seat 3 in a four-seat room.
+  var slam = await h.service.handle({
+    op: "action",
+    code: code,
+    token: tokens[0],
+    action: { type: "slam", owner: 3, index: 0 },
+  });
+  assert.equal(slam.status, 200);
+  assert.equal(slam.body.meta.event, "give");
+  assert.equal(slam.body.view.phase, "give");
+  assert.deepEqual(slam.body.view.givePending, { from: 0, to: 3 });
+  assert.equal(slam.body.view.players[3].scene.length, 3);
+
+  var give = await h.service.handle({
+    op: "action",
+    code: code,
+    token: tokens[0],
+    action: { type: "give", index: 0 },
+  });
+  assert.equal(give.status, 200);
+  assert.equal(give.body.view.phase, "draw");
+  assert.equal(give.body.view.turn, 1);
+  assert.equal(give.body.view.players[3].scene.length, 4);
+});
+
+test("four-seat rematch needs every seat before a new hand is dealt", async function () {
+  var h = harness(function (room) {
+    return E.create({
+      online: true,
+      playerCount: room.maxPlayers,
+      names: room.seats.map(function (s) {
+        return s.name;
+      }),
+      first: 0,
+    });
+  });
+  var created = await h.service.handle({ op: "create", size: 4, name: "Ann" });
+  var code = created.body.code;
+  var tokens = [created.body.token];
+  for (var n = 1; n < 4; n++) {
+    var joined = await h.service.handle({ op: "join", code: code, name: "P" + (n + 1) });
+    tokens.push(joined.body.token);
+  }
+  for (var lookSeat = 0; lookSeat < tokens.length; lookSeat++) {
+    for (var look = 0; look < 2; look++) {
+      await h.service.handle({
+        op: "action",
+        code: code,
+        token: tokens[lookSeat],
+        action: { type: "openingPeek", index: look },
+      });
+    }
+  }
+  await h.service.handle({
+    op: "action",
+    code: code,
+    token: tokens[0],
+    action: { type: "start" },
+  });
+  var key = "pigeon:room:" + code;
+  var roomDoc = JSON.parse(h.store.data.get(key));
+  var game = roomDoc.game;
+  game.players[0].scene = [entry(w(9))];
+  game.players[1].scene = [entry(w(2))];
+  game.players[2].scene = [entry(w(5))];
+  game.players[3].scene = [entry(w(7))];
+  E.reveal(game);
+  roomDoc.game = game;
+  h.store.data.set(key, JSON.stringify(roomDoc));
+
+  for (var seat = 0; seat < 3; seat++) {
+    var vote = await h.service.handle({
+      op: "action",
+      code: code,
+      token: tokens[seat],
+      action: { type: "rematch" },
+    });
+    assert.equal(vote.status, 200);
+    assert.equal(vote.body.meta.dealt, false);
+    assert.equal(vote.body.view.phase, "over");
+  }
+  var lastVote = await h.service.handle({
+    op: "action",
+    code: code,
+    token: tokens[3],
+    action: { type: "rematch" },
+  });
+  assert.equal(lastVote.status, 200);
+  assert.equal(lastVote.body.meta.dealt, true);
+  assert.equal(lastVote.body.status, "lobby");
+  assert.equal(lastVote.body.view.phase, "draw");
+  assert.deepEqual(lastVote.body.view.openingLefts, [2, 2, 2, 2]);
+  assert.deepEqual(lastVote.body.rematch, [false, false, false, false]);
+});
+
+test("rooms saved with the old two-seat protocol are ignored", async function () {
+  var h = harness();
+  var created = await h.service.handle({ op: "create" });
+  var key = "pigeon:room:" + created.body.code;
+  var roomDoc = JSON.parse(h.store.data.get(key));
+  roomDoc.v = 1;
+  roomDoc.seats = [roomDoc.seats[0], null];
+  delete roomDoc.maxPlayers;
+  h.store.data.set(key, JSON.stringify(roomDoc));
+  var state = await h.service.handle({
+    op: "state",
+    code: created.body.code,
+    token: created.body.token,
+  });
+  assert.equal(state.status, 404);
+  assert.equal(state.body.error, "not-found");
+  var badSize = await h.service.handle({ op: "create", size: 5 });
+  assert.equal(badSize.status, 400);
+  assert.equal(badSize.body.error, "bad-size");
 });
 
 test("leaving mid-game closes the room instead of stranding the other seat", async function () {

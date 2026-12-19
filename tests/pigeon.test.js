@@ -638,6 +638,120 @@ test("an opponent peek or swap exposes positions only, never card faces", () => 
   ]);
 });
 
+test("four-player tables deal, cycle turns and project every seat", () => {
+  const s = Engine.create({
+    online: true,
+    playerCount: 4,
+    names: ["Ann", "Ben", "Cara", "Dev"],
+    first: 0,
+  });
+  assert.equal(s.players.length, 4);
+  assert.deepEqual(s.openingLeftBy, [2, 2, 2, 2]);
+  assert.equal(s.draw.length, 54 - 16);
+  s.players.forEach((player) => assert.equal(player.scene.length, 4));
+
+  const view = Engine.viewFor(s, 2);
+  assert.equal(view.seat, 2);
+  assert.equal(view.seatCount, 4);
+  assert.equal(view.players.length, 4);
+  assert.deepEqual(view.players.map((p) => p.name), ["You", "Dev", "Ann", "Ben"]);
+  assert.deepEqual(view.players.map((p) => p.seat), [2, 3, 0, 1]);
+  assert.equal(view.turn, 2); // state seat 0 is two places after the viewer
+  assert.deepEqual(view.openingLefts, [2, 2, 2, 2]);
+
+  s.turn = 3;
+  Engine.endTurn(s);
+  assert.equal(s.turn, 0);
+  assert.equal(s.round, 2);
+});
+
+test("four-player knock gives every other seat one last turn", () => {
+  const s = Engine.create({ online: true, playerCount: 4, first: 0 });
+  s.players[0].scene = [e(witness(2))];
+  s.players[1].scene = [e(witness(4))];
+  s.players[2].scene = [e(witness(6))];
+  s.players[3].scene = [e(witness(3))];
+  s.draw = [witness(5), witness(6), witness(7), witness(8)];
+
+  Engine.knock(s);
+  assert.equal(s.knockedBy, 0);
+  assert.equal(s.turnsLeft, 3);
+  assert.equal(s.turn, 1);
+
+  Engine.endTurn(s);
+  assert.equal(s.turn, 2);
+  Engine.endTurn(s);
+  assert.equal(s.turn, 3);
+  Engine.endTurn(s);
+  assert.equal(s.phase, "over");
+  assert.equal(s.result.winner, 0); // score 2
+  assert.equal(s.result.ranking[0], 0);
+  assert.equal(s.result.ranking.length, 4);
+});
+
+test("four-player reveal ranks every seat and handles a points tie", () => {
+  const s = Engine.create({ online: true, playerCount: 4, first: 0 });
+  s.players[0].scene = [e(witness(3)), e(witness(3)), e(witness(3))];
+  s.players[1].scene = [e(witness(9))];
+  s.players[2].scene = [e(witness(4)), e(witness(5))];
+  s.players[3].scene = [e(witness(2)), e(witness(3)), e(witness(4))];
+  Engine.reveal(s);
+  assert.equal(s.result.winner, 1);
+  assert.deepEqual(s.result.ranking, [1, 2, 3, 0]);
+  assert.equal(s.result.tiebreak, true);
+  assert.deepEqual(s.result.scores, [9, 9, 9, 9]);
+});
+
+test("peek and swap positions stay position-only across four seats", () => {
+  const s = Engine.create({ online: true, playerCount: 4, first: 2 });
+  s.players[3].scene = [e(rat()), e(witness(4))];
+
+  Engine.peek(s, 2, 3, 0);
+  const victim = Engine.viewFor(s, 3);
+  assert.deepEqual(victim.activity, {
+    seq: s.activity.seq,
+    kind: "peek",
+    by: 3,
+    owner: 0,
+    index: 0,
+  });
+  assert.equal(victim.players[0].scene[0].card.hidden, true);
+  assert.equal(JSON.stringify(victim.activity).includes("rat"), false);
+
+  const other = Engine.viewFor(s, 0);
+  assert.deepEqual(other.activity, {
+    seq: s.activity.seq,
+    kind: "peek",
+    by: 2,
+    owner: 3,
+    index: 0,
+  });
+  assert.deepEqual(other.log[other.log.length - 1].peek, { owner: 3, index: 0 });
+});
+
+test("kingpin can plant on any chosen opponent and empty any seat wins", () => {
+  const s = Engine.create({
+    online: true,
+    playerCount: 4,
+    names: ["Ann", "Ben", "Cara", "Dev"],
+    first: 0,
+  });
+  s.phase = "effect";
+  s.effect = { kind: "kingpin", step: "choose", mode: null };
+  s.draw = [witness(4)];
+  const before = s.players[2].scene.length;
+  Engine.kingpinDrop(s, 2);
+  assert.equal(s.players[2].scene.length, before + 1);
+  assert.match(s.log[s.log.length - 1].text, /Cara/);
+
+  const empty = Engine.create({ online: true, playerCount: 4, first: 0 });
+  empty.players[2].scene = [];
+  assert.equal(Engine.emptyWin(empty, 2), true);
+  assert.equal(empty.result.winner, 2);
+  assert.equal(empty.result.reason, "empty");
+  assert.equal(empty.result.scores.length, 4);
+});
+
 test("full random game terminates and yields a result", () => {
   for (let g = 0; g < 40; g++) {
     const s = Engine.create({ first: g % 2 });
